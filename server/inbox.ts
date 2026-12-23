@@ -340,7 +340,7 @@ function cleanMessage(m: Record<string, unknown>, i: number): InboxMessage | nul
 }
 
 /** Slack writes an emoji by its name (":tada:", ":+1:", ":pray::skin-tone-4:"): like the emoji itself it is no word. */
-const EMOJI_NAME = /:(?:[+-]1|100|[\w'+-]*[a-z][\w'+-]*):/gi;
+const EMOJI_NAME = /:(?:[+-]1|100|[\d_'+-]*[a-z][\w'+-]*):/gi;
 const plain = (x: string) => x.toLowerCase().replace(/&amp;/g, '&').replace(EMOJI_NAME, ' ').replace(/[^\p{L}\p{N}]+/gu, '');
 /** A message Dreamshift recorded when it was sent (`sent-…` id, /sent) that the sync now reads with its real id. Pure. */
 export function isSentCopy(local: InboxMessage, read: InboxMessage): boolean {
