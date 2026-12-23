@@ -147,6 +147,10 @@ const URL_BREAK = String.raw`\s<>()，。；：！？、【】（）「」『』
 const URL_END = String.raw`[^${URL_BREAK}.,;:!?'"]`;
 const WEB_URL = String.raw`https?:\/\/(?:[^${URL_BREAK}/?#]+[/?#](?:[^${URL_BREAK}]|${PAIR})*(?:${URL_END}|${PAIR})|[^${URL_BREAK}]+${URL_END})`;
 
+// A letter, digit, _ or - of a mail address: Latin letters with their accents (jürgen@x, also as u + U+0308). Other
+// scripts stay out: Chinese or Hindi text may stand right before an address without a space.
+const MAIL_CHAR = String.raw`\w\p{Script=Latin}\u0300-\u036f\-`;
+
 /** Plain text with its links: URLs and addresses become links, and Outlook's `Name<mailto:x>` / `text<https://…>`
  *  becomes the name (from a mention's @, else the last word) as the link, without the raw address. */
 export function linkify(text: string): Seg[] {
@@ -155,7 +159,8 @@ export function linkify(text: string): Seg[] {
   const plain = (t: string) => {
     if (!t) return;
     // An apostrophe belongs to an address between its letters (sean.o'brien@x, d'angelo@x), not around it ('a@x').
-    const re = new RegExp(`(${WEB_URL})|([\\w.+-]+(?:'[\\w.+-]+)*@[\\w-]+(?:\\.[\\w-]+)+)`, "gi");
+    // It starts where its letters start, which also keeps a very long word fast.
+    const re = new RegExp(`(${WEB_URL})|((?<![${MAIL_CHAR}.+])[${MAIL_CHAR}.+]+(?:'[${MAIL_CHAR}.+]+)*@[${MAIL_CHAR}]+(?:\\.[${MAIL_CHAR}]+)+)`, "giu");
     let last = 0;
     for (const m of t.matchAll(re)) {
       const i = m.index ?? 0;

@@ -237,6 +237,11 @@ test("fileSize: an attachment just under 1 MB reads 1.0 MB, not 1024 KB", () => 
   assert.equal(fileSize(1.5 * 1024 * 1024), "1.5 MB");
 });
 
+test("linkify: an address with an accented letter links whole, Chinese or Hindi right before one stays text", () => {
+  for (const mail of ["jürgen@example.com", "rene\u0301e@example.com", "info@shop.müller.example"]) assert.deepEqual(linkify(mail), [{ text: mail, href: `mailto:${mail}` }]);
+  for (const text of ["请联系", "नमस्ते"]) assert.deepEqual(linkify(`${text}anna@example.com`), [{ text }, { text: "anna@example.com", href: "mailto:anna@example.com" }]);
+});
+
 test("linkify: Amharic punctuation ends a bare URL", () => {
   const url = "https://example.org/report";
   assert.deepEqual(linkify(`ሪፖርቱን ${url}፣ ነገ`), [{ text: "ሪፖርቱን " }, { text: url, href: url }, { text: "፣ ነገ" }]);
