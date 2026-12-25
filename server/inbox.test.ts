@@ -123,6 +123,14 @@ test('a draft the person edited stays; Send on a channel without sending in code
   assert.ok(!/[\uD800-\uDBFF]/.test(sentLong.text));
 });
 
+test('a mail with only a subject is a message: it has its own time, and the conversation is not taken as answered', () => {
+  const s = inbox.addSource(null, { channel: 'email', account: 'subject-only@x.y' }).source;
+  const messages = [{ id: 'm1', from: 'Me', fromMe: true, at: 1.8e12, text: 'Did it arrive?' }, { id: 'm2', from: 'Jane', at: 1.8e12 + 60_000, text: '' }];
+  const t = inbox.upsertThread(null, { source: s.id, ext: 'only', subject: 'Please call me back', messages });
+  assert.equal(t.lastAt, 1.8e12 + 60_000);
+  assert.equal(inbox.isAnswered(t), false);
+});
+
 test('a message cut at 20,000 keeps a whole emoji', async () => {
   const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'long@example.com' })).body.source;
   const text = `${'m'.repeat(19_999)}📅tail`;
@@ -670,6 +678,24 @@ test('a message the agent sent itself shows at once, and the channel\'s own copy
   // With its id given, the same message is never added twice.
   await api('POST', `/api/inbox/threads/${id}/sent`, { text: 'again', messageId: '1796771357.070039' }, agentCtx);
   assert.equal((await api('GET', `/api/inbox/threads/${id}`)).body.messages.length, 2);
+});
+
+test('one Inbox echo leaves another identical send until its copy arrives', (t) => {
+  const source = inbox.addSource(null, { channel: 'slack', account: 'Echo workspace' }).source.id;
+  const ext = 'matching-replies';
+  const thread = inbox.upsertThread(null, { source, ext });
+  const first = Date.now();
+  const second = first + 60_000;
+  let now = first;
+  t.mock.method(Date, 'now', () => now);
+  const text = 'Thanks!';
+  inbox.recordSent(null, thread.id, { text });
+  now = second;
+  inbox.recordSent(null, thread.id, { text });
+  const sync = (id: string, at: number) => inbox.upsertThread(null, { source, ext, messages: [{ id, text, at, from: 'Me', fromMe: true }] }).messages.map((m) => m.id);
+
+  assert.deepEqual(sync('slack-second', second - 1_000), [`sent-${first}`, 'slack-second']);
+  assert.deepEqual(sync('slack-first', first - 1_000), ['slack-first', 'slack-second']);
 });
 
 test('isSentCopy: only a recorded send with the same words, close in time', () => {

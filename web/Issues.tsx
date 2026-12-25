@@ -36,7 +36,7 @@ import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
 import { clip } from "./imagerefs.ts";
 import { serverText, t, useT } from "./i18n.ts";
-import { isTyping, inField, inOverlay } from "./typing.ts";
+import { isTyping, inField, inOverlay, ownEsc } from "./typing.ts";
 import "./css/todos-simple.css";
 
 /** After an undo: every list of to-dos loads again (this page, the sidebar). */
@@ -63,7 +63,7 @@ const store = {
 export { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY } from "./issues.ts";
 export { PriorityIcon } from "./PriorityIcon.tsx";
 import { PriorityIcon } from "./PriorityIcon.tsx";
-import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, blockState, byIdOf, waitsFor, type Blocking } from "./issues.ts";
+import { TODOS_WHO, TODOS_ORDER, TODOS_GROUP, TODOS_DISPLAY, TODO_KEYS, keysReach, blockState, byIdOf, nextStatus, waitsFor, type Blocking } from "./issues.ts";
 import { BlockedBy, WaitChip } from "./IssueBlockers.tsx";
 
 const STATUS_ORDER: IssueStatus[] = ["backlog", "todo", "progress", "review", "done", "canceled"];
@@ -133,6 +133,7 @@ function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (
           <Input
             ref={field}
             className="is-inline-input small"
+            data-own-esc
             value={value}
             placeholder={tr("+ tag")}
             role="combobox"
@@ -649,7 +650,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         e.stopImmediatePropagation();
       };
       if (e.key === "Escape") {
-        if (e.target === searchRef.current) return;
+        if (e.target === searchRef.current || ownEsc(e)) return;
         if (typing()) {
           if (document.activeElement?.closest(".is-inline-add")) {
             take();
@@ -699,6 +700,8 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
       if (k === "v" && !s.simple) return take(), setView((v) => (v === "board" ? "list" : "board"));
       if (k === "d" && !s.simple) return take(), setOrderOpen((o) => !o);
       if (!i) return;
+      // Selected, but hidden by a search or a filter: do nothing, and keep the key from the chat behind (X stops its agent).
+      if (!keysReach(i.id, s.order, s.open)) return TODO_KEYS.includes(k) ? take() : undefined;
       if (k === "Enter") return take(), setOpen(i.id);
       if (k === "x") return take(), check(i);
       if (k === "a" && i.status !== "done" && i.status !== "canceled") {
@@ -707,7 +710,7 @@ export function IssuesPage({ tasks, tasksLoaded = true, multi, onOpenTask, flash
         return t ? onOpenTask(t) : keyState.current.handOff(i);
       }
       if (s.simple && (k === "s" || k === "p")) return;
-      if (k === "s") return take(), void edit(i, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(i.status) + 1) % 5] });
+      if (k === "s") return take(), void edit(i, { status: nextStatus(i.status) });
       if (k === "p") return take(), void edit(i, { priority: (i.priority + 1) % 5 });
       if (k === "m") return take(), void edit(i, { assignee: me, ...(i.status === "backlog" ? { status: "todo" as const } : {}) });
       if (k === "Backspace" || k === "Delete") return take(), remove(i);
@@ -1495,6 +1498,7 @@ function NewGroup({ groups, onDone, onError, multi }: { groups: IssueGroup[]; on
   return (
     <Input
       className="is-chip-input"
+      data-own-esc
       aria-label={tr("Group name")}
       autoFocus
       placeholder={tr("Group name")}
@@ -1772,6 +1776,7 @@ function Detail({
               <Input
                 autoFocus
                 className="is-inline-input"
+                data-own-esc
                 placeholder={tr("Group name")}
                 aria-label={tr("Group name")}
                 onBlur={(e) => {

@@ -296,6 +296,7 @@ test('checks: the unified rate-limit headers and what a refusal means for the ac
   const u = parseUnified(hdr({ 'anthropic-ratelimit-unified-status': 'allowed_warning', 'anthropic-ratelimit-unified-7d-utilization': '0.95', 'anthropic-ratelimit-unified-7d-reset': String(T) }), NOW);
   assert.deepEqual(u.usage, { fiveHour: null, sevenDay: { pct: 95, resetsAt: T * 1000 }, at: NOW, from: 'probe', noFiveHour: true }, 'weekly window only: no 5-hour limit reported');
   assert.equal(parseUnified(hdr({}), NOW).usage, null);
+  assert.equal(parseUnified(hdr({ 'anthropic-ratelimit-unified-5h-utilization': '1.01' }), NOW).usage?.fiveHour?.pct, 100, 'past the limit is full');
   assert.equal(checkResult(200, hdr({}), '{}', NOW).kind, 'ok');
   assert.deepEqual(checkResult(403, hdr({}), '{"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization."}}', NOW), {
     kind: 'problem',

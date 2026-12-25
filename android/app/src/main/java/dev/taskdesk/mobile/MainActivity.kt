@@ -75,6 +75,7 @@ import dev.taskdesk.mobile.setup.SetupChecklistButton
 import dev.taskdesk.mobile.setup.ServerWizard
 import dev.taskdesk.mobile.ui.TaskListScreen
 import dev.taskdesk.mobile.ui.DreamshiftTheme
+import dev.taskdesk.mobile.vault.SmsConsent
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -106,7 +107,7 @@ class MainActivity : ComponentActivity() {
     private val brandOverride = kotlinx.coroutines.flow.MutableStateFlow<BrandOverride?>(null)
     /** Android's "may Dreamshift read this one SMS?" screen (SMS User Consent). */
     private val smsConsent = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        dev.taskdesk.mobile.vault.SmsConsent.result(r.resultCode, r.data)
+        SmsConsent.result(r.resultCode, r.data)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,6 +115,7 @@ class MainActivity : ComponentActivity() {
         I18n.init(this) // the app's language before the first frame (I18n.kt)
         enableEdgeToEdge()
         LinkOpening.net = netHook
+        SmsConsent.attach(smsConsent)
         // Android gives a recreated activity its original launch intent. A tap (especially a reply) is one-shot.
         if (savedInstanceState == null) handle(intent)
         else if (savedInstanceState.getString(EXTRA_SID) == store.currentServer.value) {
@@ -229,7 +231,7 @@ class MainActivity : ComponentActivity() {
                 // The vault polls every few seconds: the root follows only these two answers of it.
                 val smsOpen by store.vault.page.collectPicked { pg -> pg?.sms?.any { it.state == "pending" } == true }
                 val vaultPending by store.vault.page.collectPicked { pg -> store.vault.pending(pg).isNotEmpty() }
-                LaunchedEffect(smsOpen) { if (smsOpen) dev.taskdesk.mobile.vault.SmsConsent.listen(this@MainActivity, smsConsent) }
+                LaunchedEffect(smsOpen) { if (smsOpen) SmsConsent.listen(this@MainActivity) }
                 LaunchedEffect(sub) { store.vault.openPage(sub != null) }
                 // Codes, requests and keys stay out of screenshots and the recent-apps view. The demo's sample requests
                 // hold nothing secret, so its approval sheet can be shown (the store screenshots).
@@ -411,7 +413,7 @@ class MainActivity : ComponentActivity() {
                     onPhoneKey = { id, n -> onPhone(id, n).also { if (it) KeyHints.used(this@MainActivity, id) } }
                     onDispose { onPhoneKey = null }
                 }
-                var newTaskRepeat by remember { mutableStateOf(false) }
+                var newTaskRepeat by rememberSaveable { mutableStateOf(false) }
                 // The task list; with a `pick` it is "Share to…" (a row or Bot takes the share, New task on top).
                 val taskListFor: @Composable (dev.taskdesk.mobile.ui.ListPick?) -> Unit = { pick ->
                     TaskListRoute(
@@ -905,6 +907,7 @@ class MainActivity : ComponentActivity() {
         val systemHiddenDay by store.systemHiddenDay.collectAsStateWithLifecycle()
         val fixingSystem by store.fixingSystem.collectAsStateWithLifecycle()
         val meshNoticeClosed by store.meshNoticeClosed.collectAsStateWithLifecycle()
+        val sharedNoticeClosed by store.sharedNoticeClosed.collectAsStateWithLifecycle()
         val foldedProjects by store.foldedProjects.collectAsStateWithLifecycle()
         val folders by store.folders.collectAsStateWithLifecycle()
         // Until the app knows who it acts as (GET /api/me, else who it was when the list was saved) the Mine filter
@@ -950,7 +953,7 @@ class MainActivity : ComponentActivity() {
             fixingSystem = fixingSystem,
             onFixSystem = if (!Viewer.of(listMe).shared || me?.admin == true) store::fixSystem else null,
             onHideSystem = store::hideSystemNotice,
-            meshNotice = if (meshNoticeClosed) null else ServerInfo.meshNotice(me?.meshSwitch),
+            meshNotice = (if (meshNoticeClosed) null else ServerInfo.meshNotice(me?.meshSwitch)) ?: (if (sharedNoticeClosed) null else ServerInfo.sharedChatsNotice(me?.sharedChats)),
             onCloseMesh = store::closeMeshNotice,
             servers = servers,
             projects = projectsInfo, foldedProjects = foldedProjects, onFoldProject = store::toggleProject, onSort = store::setListSort,
@@ -1362,6 +1365,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         // The link hook holds this activity: a new one (a turn, a fold) sets its own in onCreate.
         if (LinkOpening.net === netHook) LinkOpening.net = null
+        SmsConsent.detach(smsConsent)
         super.onDestroy()
     }
 

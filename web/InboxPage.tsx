@@ -77,7 +77,7 @@ import { INBOX_ACT, INBOX_COMPOSE, queueAct, setInboxSel, takeAct, THREAD_ACTS, 
 import { SnippetBox } from "./Snippets.tsx";
 import { addRecipients } from "./snippets.ts";
 import { INBOX_RESTORE, outboxPending, RemindControl, ScheduledView, sendTimed, setRestoreThreadHook, takeRestore, ThreadTiming, TimePicker, useOutbox, type Snapshot } from "./SendTiming.tsx";
-import { givenBackText, noReplyFirst, noReplyIds, type OutBody, type Remind } from "./sendlater.ts";
+import { givenBackText, noReplyFirst, noReplyIds, replyComposeOf, type OutBody, type Remind, type ReplyCompose as Compose } from "./sendlater.ts";
 
 /** A part that opens and closes (shadcn's Collapsible, instead of <details>): a quiet button with a chevron, and its
  *  panel under it. */
@@ -96,7 +96,6 @@ function Disclosure({ label, className, children }: { label: ReactNode; classNam
 
 type MailMsg = NonNullable<Awaited<ReturnType<typeof api.inboxMail>>["messages"]>[number];
 /** What the compose under the thread does: Reply (sender), Reply all, or Forward; `msg` the message it answers. */
-type Compose = { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean; /** forward: attachments the person took out (their numbers) */ drop?: number[] };
 
 /** Dates and times: German in German, else the browser's own (as before). */
 const loc = (): string | string[] => (getLang() === "en" ? [] : langLocale());
@@ -1507,7 +1506,7 @@ export function InboxThreadPane(props: {
     setBack(null);
     const snap = (back.snap ?? {}) as { compose?: Compose; text?: string; fwdText?: string; remind?: Remind | null; broadcast?: boolean };
     const b = back.body;
-    const c: Compose = snap.compose ?? { mode: b.mode ?? "all", msg: b.msg, ...(b.to || b.cc ? { to: b.to, cc: b.cc, edited: true } : {}) };
+    const c = snap.compose ?? replyComposeOf(b);
     setCompose(c);
     // What the box holds now (text typed since, or a newer draft) stays under the text given back (givenBackText).
     if (c.mode === "forward") setFwdText(givenBackText(snap.fwdText ?? b.text ?? "", fwdText));
@@ -1556,7 +1555,8 @@ export function InboxThreadPane(props: {
       const to = (compose.to ?? "").trim();
       if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();
       // The forwarded message's attachments the person kept.
-      const files = (of && mail?.get(of.id)?.files ? mail.get(of.id)!.files : []).map((_, i) => i).filter((i) => !compose.drop?.includes(i));
+      const attachments = (of && mail?.get(of.id)?.files) || [];
+      const files = compose.files ?? attachments.map((_, i) => i);
       const body = { text: fwdText, mode: "forward" as const, msg: of?.id, to, cc: compose.cc, files };
       const rem = remind;
       setFwdText("");
@@ -2173,8 +2173,12 @@ export function InboxThreadPane(props: {
               {fwdFiles.length > 0 && (
                 <div className="ib-files ib-fwd-files">
                   {fwdFiles.map((f, i) => {
-                    const out = !!compose.drop?.includes(i);
-                    const flip = () => setCompose((c) => ({ ...c, drop: out ? (c.drop ?? []).filter((x) => x !== i) : [...(c.drop ?? []), i] }));
+                    const out = compose.files !== undefined && !compose.files.includes(i);
+                    const flip = () => setCompose((c) => {
+                      const kept = c.files ?? fwdFiles.map((_, index) => index);
+                      const files = kept.includes(i) ? kept.filter((x) => x !== i) : [...kept, i];
+                      return { ...c, files };
+                    });
                     return (
                       <span key={`${f.name}-${i}`} className={`ib-file ${out ? "out" : ""}`} title={f.mime}>
                         <I.clip /> {f.name}

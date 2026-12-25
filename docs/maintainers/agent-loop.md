@@ -68,14 +68,16 @@ and its caps, so the UI hides what the engine cannot do.
   killed only on timeout or Stop), `Read` (a binary file, one with a NUL byte in its first 8000 bytes as git tests it,
   is an error that names its size and kind instead of mojibake; a long file stops at the last whole line that fits and
   names the offset to read on from), `Write`, `Edit`
-  (exact replacement, unique unless `replace_all`), `Glob` (`fs.globSync`), `Grep` (ripgrep, else grep -rnE). Other output
+  (exact replacement, unique unless `replace_all`; all three refuse a pipe, socket or device), `Glob`
+  (`fs.globSync`), `Grep` (ripgrep, else grep -rnE; both search hidden files, not `.git` or `node_modules`). Other output
   is cut in the middle at 30k characters. Commands get the service's env without provider keys, plus `TASKDESK_TASK`.
 - Dreamshift tools and the task's connectors: the same set as Codex and Antigravity (`engineServers`), called in process
   (`handleMcp`, `handleEngineMcp`), no HTTP. Function names `mcp__<server>__<tool>` (made valid and at most 64
   characters, `loopFunctionName`; two that come out the same get `_2`, `_3`). All connector tools while the total stays under 80, else only `connectors.call_tool`
   (lists and calls every tool). Dreamshift tool calls get no chat row (like Codex).
 - A failed tool (an error, invalid JSON arguments, an unknown tool) goes back to the model as `Error: …`; the turn goes
-  on. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort).
+  on. Invalid JSON arguments stay in the session as `{}`: strict servers (vLLM, llama.cpp) parse them again with every
+  later request. Stop ends a connector or Dreamshift tool call that hangs (the call races the abort).
 
 ## Hooks and Bot levels (`server/loophooks.ts`)
 
@@ -148,7 +150,8 @@ a cut file says so and names the file to read for the rest.
   the tools) are what fills it (over 20 % of the window), at most once per step and again only after the messages grew a
   tenth of the window (also after a summary that came back empty or cut at its output limit, which never
   replaces the conversation): the older part (up to the current turn's person message)
-  is summarized by one call without tools; the session becomes the summary note + the current turn. When the current
+  is summarized by one call without tools and without an output limit of its own (a reasoning model's thinking would use it
+  up); the session becomes the summary note + the current turn. When the current
   turn alone is the bulk, all is summarized and the agent is told to go on. A `compact` chat row with both sizes and the
   summary; a manual `/compact` is only that.
 

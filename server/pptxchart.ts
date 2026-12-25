@@ -11,7 +11,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 type Kind = 'bar' | 'line' | 'area' | 'pie' | 'doughnut' | 'scatter';
 export type Series = { name: string; cats: string[]; vals: (number | null)[]; xs?: (number | null)[]; color?: string; points: Map<number, string>; noLine?: boolean; noMarker?: boolean };
 /** `reversed`: the category or scatter x axis runs the other way ("Categories in reverse order"). */
-export type Group = { kind: Kind; horizontal: boolean; reversed?: boolean; valueReversed?: boolean; grouping: string; series: Series[]; hole?: number };
+export type Group = { kind: Kind; horizontal: boolean; reversed?: boolean; valueReversed?: boolean; grouping: string; series: Series[]; hole?: number; firstSliceAngle?: number };
 export type Chart = { title?: string; groups: Group[]; legend?: string; displayBlanksAs?: 'gap' | 'span' | 'zero' };
 
 const KINDS: Record<string, Kind> = {
@@ -99,7 +99,7 @@ export function readChart(tree: XmlNode, color: (n: XmlNode | undefined) => stri
     const valueAxis = linked.find((a) => a.name === 'valAx' && a !== xAxis);
     const reversed = isReversed(xAxis);
     const valueReversed = isReversed(valueAxis);
-    groups.push({ kind, horizontal: child(g, 'barDir')?.attrs.val === 'bar', reversed, valueReversed, grouping, series, hole: Number(child(g, 'holeSize')?.attrs.val) || undefined });
+    groups.push({ kind, horizontal: child(g, 'barDir')?.attrs.val === 'bar', reversed, valueReversed, grouping, series, hole: Number(child(g, 'holeSize')?.attrs.val) || undefined, firstSliceAngle: Number(child(g, 'firstSliceAng')?.attrs.val) || undefined });
   }
   if (!groups.length) return undefined;
   const t = child(chart, 'title');
@@ -213,7 +213,8 @@ export function chartSvg(chart: Chart, w: number, h: number, palette: string[]):
     const cy = (top + bottom) / 2;
     const r = Math.max(10, Math.min(right0 - left0, bottom - top) / 2 - fs * 0.5);
     const hole = first.kind === 'doughnut' ? r * Math.min(0.9, Math.max(0.1, (first.hole ?? 50) / 100)) : 0;
-    let a = -Math.PI / 2;
+    // Office measures the angle clockwise from the top of the chart.
+    let a = ((first.firstSliceAngle ?? 0) - 90) * Math.PI / 180;
     if (sum > 0) {
       vals.forEach((v, i) => {
         if (!v) return;

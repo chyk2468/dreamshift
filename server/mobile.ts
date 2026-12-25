@@ -112,12 +112,15 @@ const UPLOAD_LIMIT = 50 * 1024 * 1024;
 const IMPORT_LIMIT = 45 * 1024 * 1024;
 /** Shared notification sounds (routes/sounds.ts enforces exact 1 MB SOUND_MAX with a friendly message). */
 const SOUND_LIMIT = 2 * 1024 * 1024;
+/** A CSV of to-dos (Settings › To-dos › Import): routes/issues.ts reads up to 8 MB. */
+const CSV_LIMIT = 8 * 1024 * 1024;
 /** The largest request body the listener takes for a path (exported for tests). */
 export function bodyLimitOf(pathname: string): number {
   if (pathname === '/api/dictate' || pathname === '/api/voice') return AUDIO_LIMIT;
   if (pathname === '/api/upload') return UPLOAD_LIMIT;
   if (pathname === '/api/sounds') return SOUND_LIMIT;
   if (pathname === '/api/passwords/import' || pathname === '/api/passwords/preview') return IMPORT_LIMIT;
+  if (pathname === '/api/issues/import/csv') return CSV_LIMIT;
   return BODY_LIMIT;
 }
 
@@ -446,6 +449,8 @@ export function allowed(method: string, parts: string[]): boolean {
   if (parts[1] === 'tasks' && parts.length === 4 && parts[3] === 'linear') return method === 'GET';
   // Who the phone acts as and the people on a shared server (owners and authors in the list and chat).
   if ((parts[1] === 'me' || parts[1] === 'people') && parts.length === 2) return method === 'GET';
+  // Closing the one-time notice of a shared server (teammates read your chats; their messages wait for your OK).
+  if (parts[1] === 'me' && parts.length === 3 && parts[2] === 'shared-chats-seen') return method === 'POST';
   // The Bots section and a Bot's stat tiles (hiring stays on the web; a Bot's settings are task actions below).
   if (parts[1] === 'bots' && parts.length === 3) return (method === 'GET' && parts[2] === 'templates') || (method === 'POST' && parts[2] === 'brief');
   if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';

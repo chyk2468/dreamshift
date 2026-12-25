@@ -410,8 +410,11 @@ export function regClearProblem(reg: Registry, id: string): boolean {
 
 // ---- Checking an account: a one-token request that reads the unified rate-limit headers ----
 // `claude setup-token` tokens have no profile scope, so the usage endpoint refuses them. Every API response carries
-// anthropic-ratelimit-unified-* headers with the 5-hour and 7-day utilization (0..1) and resets (epoch s), and a
+// anthropic-ratelimit-unified-* headers with the 5-hour and 7-day utilization (a share) and resets (epoch s), and a
 // refusal says why (organization, token, billing). A probe costs one output token of the smallest model.
+
+/** Claude's share of a window as a percentage. Past the limit it is over 1 (1.01): a full window, not 1 %. */
+export const sharePct = (u: number) => Math.min(100, Math.round(u * 1000) / 10);
 
 /** The usage in a response's anthropic-ratelimit-unified-* headers; null when it has none. */
 export function parseUnified(get: (name: string) => string | null, now = Date.now()): { usage: RegUsage | null; status: string | null; resetsAt: number | null } {
@@ -424,7 +427,7 @@ export function parseUnified(get: (name: string) => string | null, now = Date.no
   const win = (k: '5h' | '7d'): RegWindow | null => {
     const u = num(h(`${k}-utilization`));
     if (u === null) return null;
-    return { pct: Math.round((u <= 1 ? u * 100 : u) * 10) / 10, resetsAt: reset(h(`${k}-reset`)) };
+    return { pct: sharePct(u), resetsAt: reset(h(`${k}-reset`)) };
   };
   const fiveHour = win('5h');
   const sevenDay = win('7d');

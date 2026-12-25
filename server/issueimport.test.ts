@@ -101,6 +101,24 @@ test('Linear again: an issue deleted or archived there is asked with the archive
   mock.restoreAll();
 });
 
+test("Linear: an issue marked as a duplicate there is not added, and one already here becomes won't do", async () => {
+  mock.restoreAll();
+  const one = (n: number, type: string) => ({ ...node(n), id: `d-${n}`, identifier: `DUP-${n}`, team: { key: 'DUP', name: 'Duplicate team' }, state: { name: type, type } });
+  let there = [one(1, 'started'), one(2, 'duplicate')];
+  // Linear's answer: by id, else every issue whose state type the query does not leave out.
+  mock.method(globalThis, 'fetch', async (_url: string, init: { body: string }) => {
+    const b = JSON.parse(init.body) as { query: string; variables: { ids?: string[] } };
+    const out = /nin: (\[[^\]]*\])/.exec(b.query)?.[1] ?? '[]';
+    const nodes = there.filter((x) => (b.variables.ids ? b.variables.ids.includes(x.id) : !(JSON.parse(out) as string[]).includes(x.state.type)));
+    return Response.json({ data: { issues: { nodes, pageInfo: { hasNextPage: false, endCursor: null } } } });
+  });
+  assert.equal((await importLinear(null, 'k', ['DUP'])).added, 1);
+  there = [one(1, 'duplicate')];
+  await importLinear(null, 'k', ['DUP']);
+  assert.equal(issues.findIssue(null, 'DUP-1')!.status, 'canceled');
+  mock.restoreAll();
+});
+
 test('a Linear refresh only closes issues from the teams picked for this run', async (t) => {
   const teamIssue = (key: string) => ({ ...node(1), id: `team-${key}`, identifier: `${key}-1`, team: { key, name: key } });
   const moved = { ...teamIssue('MKT'), id: 'moved', identifier: 'MKT-2' };
@@ -167,6 +185,7 @@ test('GitHub issues: status, priority from labels, colors, the number kept, peop
   assert.deepEqual(lx.labelColors, { ['a'.repeat(29)]: 'ff0000' });
   assert.equal(fromGithub('acme/rocket', g({ assignees: [] }), () => null).status, 'backlog');
   assert.equal(fromGithub('acme/rocket', g({ state: 'closed', reason: 'not_planned' }), () => null).status, 'canceled');
+  assert.equal(fromGithub('acme/rocket', g({ state: 'closed', reason: 'duplicate' }), () => null).status, 'canceled');
   assert.equal(fromGithub('acme/rocket', g({ state: 'closed', reason: 'completed' }), () => null).status, 'done');
   const r = issues.importIssues(null, [x]);
   assert.equal(r.added, 1);
@@ -251,6 +270,7 @@ test('CSV: separators, quotes, the columns of Jira, Asana and Trello, dates and 
   assert.equal(uk.items[0].at, Date.parse('2026-12-16T12:00:00Z'));
   assert.deepEqual(['Done', 'In Progress', "Won't Do", 'Code Review', 'Backlog', 'Selected for Development', ''].map(csvStatus), ['done', 'progress', 'canceled', 'review', 'backlog', 'todo', 'todo']);
   assert.deepEqual(['Not done', 'Not Completed', 'not closed', 'Not planned'].map(csvStatus), ['todo', 'todo', 'todo', 'canceled'], 'a leading "not" keeps the task open');
+  assert.deepEqual(['To be done', 'Ready to be released', 'Almost done', 'Partly done', 'In review, to be released'].map(csvStatus), ['todo', 'todo', 'todo', 'todo', 'review'], 'a done word that is still to come does not count');
   assert.deepEqual(['Highest', 'High', 'Medium', 'Low', '2', ''].map(csvPriority), [1, 2, 3, 4, 2, 0]);
   // Jira: Summary, Issue key, a Labels column twice, its date form; the project key becomes the group's.
   const jira = fromCsv(parseCsv('Summary,Issue key,Issue Type,Status,Priority,Assignee,Labels,Labels,Due date,Description,Project name\nFix login,ABC-12,Bug,In Progress,High,someone,auth,web,20/Dec/26 12:00 PM,It breaks,Alpha\nOld one,ABC-3,Task,Done,Low,,,,,,Alpha\n'), 'jira.csv');
@@ -301,6 +321,13 @@ test('CSV: a day without a year is in the current year, not 2001', () => {
   assert.deepEqual(['Dec 16', '16 Dec', 'December 16', 'Dec 16 10:00'].map((d) => csvDate(d)), Array(4).fill(`${year}-12-16`));
   assert.equal(csvDate('Dec 16, 2026'), '2026-12-16', 'a written year stays');
   assert.equal(csvDate('Dec 2026'), '2026-12-01', 'a month and a year keep their year');
+});
+
+test('CSV import: "Nicht erledigt" and "Noch nicht erledigt" stay open', () => {
+  const csv = 'Title,Status\nPlan,Nicht erledigt\nCall,Noch nicht erledigt\nSend,Erledigt\nReview,Not done\n';
+  const preview = previewCsv(csv, 'Tasks.csv');
+  assert.equal(preview.open, 3);
+  assert.deepEqual(preview.sample.map((i) => i.text), ['Plan', 'Call', 'Review']);
 });
 
 test('CSV import: unchecked completion flags keep existing to-dos open', () => {
@@ -361,9 +388,25 @@ test('CSV import: a space before the time zone does not change the due date', ()
   assert.equal(csvDate('2026-12-16 23:30:00', false, 'Asia/Shanghai'), '2026-12-16');
 });
 
+test('CSV import reads US and day-first dates with a time and zone like the same ISO timestamp (#7698)', () => {
+  const rows = parseCsv('Title,Due Date\nCall,12/16/2026 23:30:00 UTC\nReview,12-16-2026 23:30:00 UTC\nShip,2026-12-16 23:30:00 UTC');
+  assert.deepEqual(fromCsv(rows, 'tasks.csv', () => null, 'Asia/Shanghai').items.map((i) => i.due), Array(3).fill('2026-12-17'));
+  assert.equal(csvDate('16/12/2026 9:30 -0500', true, 'Asia/Shanghai'), '2026-12-16');
+  assert.equal(csvDate('16/12/2026 20:30 -0500', true, 'Asia/Shanghai'), '2026-12-17');
+  assert.equal(csvDate('12/16/2026 23:30:00', false, 'Asia/Shanghai'), '2026-12-16', 'no zone keeps the written day');
+  assert.equal(csvDate('02/30/2026 23:30 UTC', false, 'Asia/Shanghai'), null);
+});
+
 test('CSV import reads US time zone abbreviations in the person’s zone', () => {
   assert.equal(csvDate('Wed, 16 Dec 2026 23:30:00 PST', false, 'America/Los_Angeles'), '2026-12-16');
   assert.equal(csvDate('Jun 15, 2026 11:30 PM EDT', false, 'America/New_York'), '2026-06-15');
+});
+
+test('CSV import: a Notion time keeps its day, with the time zone Notion puts in brackets', () => {
+  assert.equal(csvDate('December 16, 2026 11:30 PM (GMT+5:30)', false, 'Asia/Kolkata'), '2026-12-16');
+  assert.equal(csvDate('December 16, 2026 12:30 AM (EST)', false, 'America/New_York'), '2026-12-16');
+  // The offset before a zone's name already says the zone (RFC 2822).
+  assert.equal(csvDate('Wed, 16 Dec 2026 23:30:00 -0500 (EST)', false, 'America/New_York'), '2026-12-16');
 });
 
 test('CSV import: a ClickUp date is the day the person set, also on a server in another time zone', () => {
@@ -454,4 +497,9 @@ test('CSV import: "Unstarted" has not begun yet, like "Not started"', () => {
   assert.deepEqual(['Unstarted', 'Started'].map(csvStatus), ['todo', 'progress']);
   const { items } = fromCsv(parseCsv('Title,Status,Assignee\nWrite the docs,Unstarted,jane\nPlan the launch,Unstarted,\n'), 'tasks.csv', (cell) => cell || null);
   assert.deepEqual(items.map((i) => i.status), ['todo', 'backlog']);
+});
+
+test('CSV import keeps the priority code when the description negates urgency', () => {
+  const rows = parseCsv('Title,Priority\nRead later,P3 - Not urgent\nReview,Non-critical\nPolish,Non-blocker\nFix,Urgent\n');
+  assert.deepEqual(fromCsv(rows, 'tasks.csv').items.map((i) => i.priority), [4, 0, 0, 1]);
 });

@@ -5,14 +5,13 @@
 export const APP_STORE = 'https://apps.apple.com/app/id6838464799';
 /** The iPhone app's public TestFlight beta (the beta channel). */
 export const TESTFLIGHT_PUBLIC = 'https://testflight.apple.com/join/5MjGPRa6';
-/** How to build the Android app yourself, while it is not on Google Play for everyone. */
+/** How to build the Android app yourself (the app is on Google Play for everyone, see PLAY_PUBLIC). */
 export const ANDROID_BUILD = 'https://github.com/dreamshiftdev/dreamshift/blob/master/docs/android.md#build-and-try-it';
-/** Whether the Android app is on Google Play for everyone (store page and open testing). False while the Play app
- *  dev.dreamshift.mobile waits for Google's first review (since 2026-12-18): its store page answers 404 and its opt-in
- *  page "App not available", so server/track.ts offers the internal test instead of a dead link. Set it to true once
- *  https://play.google.com/store/apps/details?id=dev.dreamshift.mobile opens for a signed-out browser
+/** Whether the Android app is on Google Play for everyone (store page and open testing). True since 2026-12-25: the
+ *  store page https://play.google.com/store/apps/details?id=dev.dreamshift.mobile opens for a signed-out browser.
+ *  While it was false (Google's first review), server/track.ts offered the internal test instead of a dead link
  *  (scripts/play-public.mjs; .github/workflows/play-public.yml turns red when the two disagree). */
-export const PLAY_PUBLIC = false;
+export const PLAY_PUBLIC = true;
 /** Google Play's open testing: the opt-in page. */
 export const PLAY_OPT_IN = 'https://play.google.com/apps/testing/dev.dreamshift.mobile';
 /** The Android app's Google Play page. */

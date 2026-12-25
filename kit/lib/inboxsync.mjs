@@ -295,7 +295,17 @@ function htmlToText(h) {
     .replace(/<(?:br|hr)(?:[\t\n\f\r ][^<>]*)?\/?>/gi, '\n')
     .replace(/<\/(p|div|li|tr|table|h\d|blockquote)>/gi, '\n')
     .replace(/<\/t[dh]>/gi, ' ')
-  return decodeEntities(upToLast(t, '>', /<[^>]+>/g, ''))
+  // An opening paragraph breaks a line after inline text, but adds no blank line after another block.
+  let end = 0, hasText = false
+  return decodeEntities(upToLast(t, '>', /<[^>]+>/g, (tag, start) => {
+    const between = t.slice(end, start)
+    end = start + tag.length
+    if (between.includes('\n')) hasText = false
+    if (between.slice(between.lastIndexOf('\n') + 1).trim()) hasText = true
+    if (!hasText || !/^<(?:p|div)(?:[\t\n\f\r >])/i.test(tag)) return ''
+    hasText = false
+    return '\n'
+  }))
 }
 
 /** The body of a payload in one type (text/plain or text/html): the first part of that type, except in a
@@ -376,7 +386,11 @@ const AUTO_FROM = /(^|[.+_-])(no[-_]?reply|do[-_]?not[-_]?reply|notifications?|m
 const AUTO_DOMAIN = /@(reply\.github\.com|users\.noreply\.github\.com)$/i
 /** An address only machines write from (noreply, notifications@, GitHub's own): its mail counts as automatic, and New
  *  mail never suggests it as a recipient (routes/inbox.ts contacts). */
-export const isAutoAddress = email => AUTO_FROM.test(String(email ?? '')) || AUTO_DOMAIN.test(String(email ?? '').trim())
+export const isAutoAddress = email => {
+  const a = String(email ?? '')
+  // Only the part before the @ says who writes: jane@city-alert.example is a person.
+  return AUTO_FROM.test(a.includes('@') ? a.slice(0, a.indexOf('@') + 1) : a) || AUTO_DOMAIN.test(a.trim())
+}
 
 /** A Gmail thread's messages without the person's unsent drafts: Gmail lists them too, but a draft is no answer and
  *  nobody to reply to. A thread that is nothing but a draft (a search finds one) keeps it. */
@@ -744,9 +758,10 @@ export function slackText(text, names = {}) {
     // The same words as the thread view (web/slackview.ts `entity`).
     .replace(/<!subteam\^[^|<>]*(?:\|([^<>]*))?>/g, (_, label) => (label ? `@${label.replace(/^@/, '')}` : '@group'))
     .replace(/<!date\^[^|<>]*(?:\|([^<>]*))?>/g, (_, label) => label ?? '')
-    // A typed email address comes as <mailto:jane@example.com|jane@example.com>: the address alone.
-    .replace(/<mailto:([^|<>]+)\|([^<>]+)>/g, '$2')
-    .replace(/<mailto:([^|<>]+)>/g, '$1')
+    // A typed email address comes as <mailto:jane@example.com|jane@example.com>, a phone number as <tel:…|…>: the
+    // address or the number alone.
+    .replace(/<(?:mailto|tel):([^|<>]+)\|([^<>]+)>/g, '$2')
+    .replace(/<(?:mailto|tel):([^|<>]+)>/g, '$1')
     .replace(/<(https?:[^|<>]+)\|([^<>]+)>/g, '$2 ($1)')
     .replace(/<(https?:[^<>]+)>/g, '$1')
     .replace(/&lt;/g, '<')
@@ -1384,10 +1399,13 @@ export const MAX_INLINE_TOTAL = 8_000_000
 function splitCid(html, ref) {
   const chunks = []
   let start = 0
-  for (let i = html.indexOf(ref); i !== -1; i = html.indexOf(ref, i + ref.length)) {
-    const end = i + ref.length
+  const id = ref.slice(4)
+  if (!id) return [html]
+  for (let i = html.indexOf(id); i !== -1; i = html.indexOf(id, i + id.length)) {
+    if (i - 4 < start || html.slice(i - 4, i).toLowerCase() !== 'cid:') continue
+    const end = i + id.length
     if (end < html.length && !/["'\s>)]/.test(html[end])) continue
-    chunks.push(html.slice(start, i))
+    chunks.push(html.slice(start, i - 4))
     start = end
   }
   chunks.push(html.slice(start))
@@ -1408,6 +1426,8 @@ export function mailParts(payload) {
       if (inline) out.inline.push({ ...f, cid })
       else out.files.push(f)
     }
+    // An attached mail is one file: its own attachments and inline images are not the outer mail's.
+    if (type === 'message/rfc822' || type === 'message/global') return
     for (const c of p.parts ?? []) walk(c)
   }
   walk(payload)

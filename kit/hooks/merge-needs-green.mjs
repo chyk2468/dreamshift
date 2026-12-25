@@ -65,6 +65,10 @@ export function mergeTarget(call) {
   let repo = null
   for (let i = 0; i < words.length; i++) {
     const w = words[i]
+    // The shell takes these itself: a comment ends the command, a redirection (and its file) is no argument of gh.
+    if (w.startsWith('#')) break
+    const redirect = /^\d*[<>]+(.*)$/.exec(w)
+    if (redirect) { if (!redirect[1]) i++; continue }
     if (w === '-R' || w === '--repo') { repo = words[++i]?.replace(/^['"]|['"]$/g, '') ?? null; continue }
     if (w.startsWith('--repo=')) { repo = w.slice(7).replace(/^['"]|['"]$/g, ''); continue }
     if (/^-(t|b|F|A|-subject|-body|-body-file|-author-email|-match-head-commit)$/.test(w)) { i++; continue }

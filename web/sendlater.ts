@@ -30,6 +30,18 @@ export type OutState = "waiting" | "sending" | "sent" | "failed" | "cancelled";
 /** The person's own send: a reply in a thread ({text, mode, msg, to, cc, files, broadcast}) or a new mail
  *  ({to, cc, bcc, subject, text}). Exactly as the person sent it; Undo puts it back into the compose. */
 export type OutBody = { text?: string; mode?: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; bcc?: string; subject?: string; files?: number[]; broadcast?: boolean };
+export type ReplyCompose = { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean; /** Forwarded attachment indexes. Undefined keeps all; an empty list keeps none. */ files?: number[] };
+
+/** Restore the reply or forward from the saved send when the in-memory composer snapshot is gone. */
+export function replyComposeOf(body: OutBody): ReplyCompose {
+  return {
+    mode: body.mode ?? "all",
+    msg: body.msg,
+    ...(body.to || body.cc ? { to: body.to, cc: body.cc, edited: true } : {}),
+    ...(body.mode === "forward" && body.files !== undefined ? { files: body.files } : {}),
+  };
+}
+
 /** Remind me if no reply: `after` the send (1 day, 3 days, 1 week), or at a time the person typed. */
 export type Remind = { after?: number; at?: number };
 export type OutItem = {

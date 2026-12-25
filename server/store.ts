@@ -227,6 +227,8 @@ export type Task = {
    *  for (`at`): Undo (`restore`) reads who set it (`by`) from here, never from the request. Gone once `remindThen` is
    *  set or cleared again. Only the service reads it (publictask.ts). */
   endedRemindThen?: (NonNullable<Task['remindThen']> & { at: number }) | null;
+  /** The reminder put away with this side chat when its main chat was archived. */
+  archivedSideReminder?: { at: number; then?: Task['remindThen'] };
   /** A Bot (bots.ts, docs/bots.md): this task has a job instead of an end; its workflow's runs are its wake-ups. */
   bot?: Bot | null;
   /** A Bot's work list (worklist.ts): its one-off items with Backlog / In progress / Done. */
@@ -368,7 +370,11 @@ export type UserBy = 'person' | 'orchestrator' | 'system' | 'coordinator';
 
 /** A card Dreamshift itself shows (streams.ts), answered by Dreamshift and not by the agent: merge this task into
  *  another one (`other`), or split a part off into its own task. */
-export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'security-mode' } | { kind: 'security-action'; action: string; args: Record<string, string | number>; reason: string } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | HardSiteProposal | SiteBlockedProposal;
+export type Proposal = { kind: 'merge'; other: string } | { kind: 'split'; title: string; brief: string } | { kind: 'move'; place: string } | { kind: 'mac' } | { kind: 'budget'; usd: number; from: number } | { kind: 'level'; level: Bot['level']; from: Bot['level'] } | { kind: 'bug'; report: string } | { kind: 'security'; action: 'apply-close-ssh' | 'undo' | 'confirm' } | { kind: 'security-mode' } | { kind: 'security-action'; action: string; args: Record<string, string | number>; reason: string } | { kind: 'dictation' } | { kind: 'takeover'; to: string; from: string } | TeammateProposal | HardSiteProposal | SiteBlockedProposal;
+
+/** A teammate's message held for the owner's OK (teammatemsg.ts). */
+export type { TeammateProposal } from './teammatemsg.ts';
+import type { TeammateProposal } from './teammatemsg.ts';
 
 /** The card of siteblock.ts: a site refused the server browser. */
 export type { SiteBlockedProposal } from './siteblock.ts';
@@ -799,7 +805,7 @@ export function onLeaveArchive(fn: (taskId: string) => void) {
   return () => leaveArchiveListeners.delete(fn);
 }
 
-export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
+export function updateTask(id: string, patch: Partial<Task>, { restoreSideReminders = false } = {}): Task | undefined {
   const task = getTask(id);
   if (!task) return undefined;
   const now = Date.now();
@@ -852,6 +858,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   if (task.status === 'archived') {
     if (!wasArchived) task.archivedAt = now;
   } else delete task.archivedAt;
+  if (wasArchived && (task.status !== 'archived' || 'remindAt' in patch || wasOwner !== task.owner)) delete task.archivedSideReminder;
   // Archiving a task with a schedule (or sending a standing Bot Back to Bots) puts its open cards away: the person
   // decided, and an archived workflow or idle Bot with an open card would stay under Needs input (viewOf in push.ts,
   // the apps' `view`). A card a later run puts up still shows.
@@ -866,7 +873,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   // side chats that were put away with it: `archivedAt` is gone from the task now, so this is the one place that knows it.
   if (wasArchived && task.status !== 'archived') {
     for (const fn of leaveArchiveListeners) fn(id);
-    if (wasArchivedAt && !task.sideOf) bringBackSideChats(id, wasArchivedAt);
+    if (wasArchivedAt && !task.sideOf) bringBackSideChats(id, wasArchivedAt, restoreSideReminders);
   }
   if (closing) {
     const why = backToBotsClose ? 'Back to Bots' : 'Archived';
@@ -880,9 +887,13 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
 
 /** The side chats of `mainId` archived at `since` or later come back. Leaving Archive does it (updateTask), and so does
  *  Undo after Back to Bots, where the Bot itself never was archived. */
-export function bringBackSideChats(mainId: string, since: number) {
+export function bringBackSideChats(mainId: string, since: number, restoreReminders: boolean) {
   for (const s of tasks) {
-    if (s.sideOf === mainId && s.status === 'archived' && (s.archivedAt ?? 0) >= since) updateTask(s.id, { status: 'input', pending: null });
+    if (s.sideOf !== mainId || s.status !== 'archived' || (s.archivedAt ?? 0) < since) continue;
+    const reminder = restoreReminders && s.archivedSideReminder;
+    // Match Undo on the main chat: once the scheduled time has passed, the follow-up stays canceled.
+    const restored = reminder && reminder.at > Date.now() ? { remindAt: reminder.at, remindThen: reminder.then ?? null } : {};
+    updateTask(s.id, { status: 'input', pending: null, ...restored });
   }
 }
 
@@ -1572,8 +1583,9 @@ function syncPlan(taskId: string) {
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.hidden && !e.answered && !e.closed && !e.deciding);
 
 /** A card Dreamshift itself suggests (a merge, split or move, a bug report, a budget, a level, a security or dictation step),
- *  not one that holds the agent: a Mac command card (`mac`) waits for the person like a question. */
-export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac';
+ *  not one that holds the agent: a Mac command card (`mac`) and a teammate's message held for the owner's OK
+ *  (`teammate`, teammatemsg.ts) wait for the person like a question. */
+export const isSuggestion = (e: { proposal?: Proposal }) => !!e.proposal && e.proposal.kind !== 'mac' && e.proposal.kind !== 'teammate';
 /** A task takeover card (handover.ts): it is only for the recipient, so it puts the task in nobody's Needs you and
  *  no push of the task names it (the recipient gets a push of their own). */
 export const isTakeover = (e: ChatEvent): boolean => e.kind === 'ask' && e.proposal?.kind === 'takeover';

@@ -16,7 +16,7 @@ import type { LiveView as LiveViewT, ServerBrowser as ServerBrowserT } from './b
 // A throwaway data folder before anything reads it (people.json decides single-user or multiplayer).
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browser-test-'));
 process.env.TASKDESK_DATA = path.join(TMP, 'data');
-const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, webglArgs, hasGpu, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
+const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, webglArgs, hasGpu, mockKeychainArgs, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
 const { reloadPeople, isMultiplayer, PEOPLE_FILE } = await import('./people.ts');
 
 const BIN = findChrome();
@@ -75,7 +75,7 @@ test('address bar: http(s) only', () => {
   assert.deepEqual(profileNames({ TASKDESK_BROWSER_PROFILES: 'default, Work examplecorp ../x' }), ['default', 'work', 'examplecorp']);
 });
 
-test('WebGL without a GPU: SwiftShader on a Linux host with no render node only (#5328)', () => {
+test('server browser flags: SwiftShader only on Linux without a GPU (#5328), mock Keychain only on macOS (#6292)', () => {
   const sw = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
   assert.deepEqual(webglArgs('linux', false), sw);
   assert.deepEqual(webglArgs('linux', true), []);
@@ -90,6 +90,7 @@ test('WebGL without a GPU: SwiftShader on a Linux host with no render node only 
   // ServerBrowser.args() carries them on this host, as webglArgs() says.
   const args = new ServerBrowser({ name: 'default', bin: path.join(TMP, 'no-chrome'), dir: path.join(TMP, 'args-profile') }).args();
   for (const a of sw) assert.equal(args.includes(a), webglArgs().includes(a), a);
+  assert.equal(args.includes('--use-mock-keychain'), process.platform === 'darwin');
   assert.equal(args.at(-1), 'about:blank');
 });
 
@@ -212,7 +213,7 @@ test('the Mac tunnel: /mac/<token> reaches the shared Chrome behind a Unix socke
   // Stand-in for the Mac: a second throwaway Chromium with a DevTools port on 127.0.0.1, put behind a Unix socket the
   // way the SSH reverse tunnel does it.
   const dir = path.join(TMP, 'mac-profile');
-  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--no-first-run', ...mockKeychainArgs, 'about:blank'], { stdio: 'ignore' });
   let port = 0;
   assert.ok(await until(() => {
     try {
@@ -365,7 +366,7 @@ test("browser_mac: an agent in the person's Chrome opens no file: page, uploads 
   await start();
   const { LIVE_VIDEO_DIR } = await import('./livevideo.ts');
   const dir = path.join(TMP, 'mac-profile-rules');
-  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--enable-unsafe-extension-debugging', '--no-first-run', 'about:blank'], { stdio: 'ignore' });
+  const mac = spawn(BIN!, [`--user-data-dir=${dir}`, '--headless=new', '--remote-debugging-port=0', '--enable-unsafe-extension-debugging', '--no-first-run', ...mockKeychainArgs, 'about:blank'], { stdio: 'ignore' });
   let port = 0;
   assert.ok(await until(() => {
     try {
@@ -1262,4 +1263,22 @@ test('live view remove: closing the last active viewer while a parked viewer rem
   assert.deepEqual([paused, view.manualPause, view.takenFrom, view.casting], [false, false, null, false]);
   assert.ok(calls.includes('Page.stopScreencast'));
   assert.ok(!calls.includes('Page.startScreencast'));
+});
+
+test("live view: closing the watched tab shows the chat's other tab, not the newest tab of another chat", async () => {
+  const view = new LiveView('default', () => null) as any;
+  const attached: string[] = [];
+  // Chrome has no tab a2 any more (alive), so the view picks another.
+  view.cdp = { call: async (method: string, params: any) => (method === 'Target.getTargets' ? { targetInfos: [] } : method === 'Target.attachToTarget' ? (attached.push(params.targetId), { sessionId: `s-${params.targetId}` }) : {}) };
+  // Chat A's tab, then a tab chat B's agent opened, then chat A's second tab, the one shown.
+  for (const [id, task] of [['a1', 'chat-a'], ['b1', 'chat-b'], ['a2', 'chat-a']]) {
+    view.tabs.set(id, { id, url: `https://example.com/${id}`, title: id });
+    claimTab('default', id, task);
+  }
+  view.target = 'a2';
+  view.session = 's-a2';
+  view.viewers.add({ ws: { readyState: WebSocket.OPEN, bufferedAmount: 0, send: () => {} }, fit: null });
+  view.onEvent('Target.targetDestroyed', { targetId: 'a2' });
+  await view.busy;
+  assert.deepEqual(attached, ['a1']);
 });

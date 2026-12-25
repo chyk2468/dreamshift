@@ -18,7 +18,7 @@ import path from 'node:path';
 import { MEDIA_MAX, readMediaFor } from './routes/media.ts';
 import { addChannelApi } from './routes/channels.ts';
 import { getPerson, isMultiplayer } from './people.ts';
-import { botTaken, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, type Channel } from './channels.ts';
+import { botTaken, chunks, claimCode, dropCodes, inOrder, inbound, keyOf, linkCode, ownWords, personOfKey, registerChannel, saveFile, say, store, unbold, BOLD, BOLD_ITALIC, BOLD_UNDER, type Channel } from './channels.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
 import { clip } from '../web/imagerefs.ts';
 
@@ -586,8 +586,10 @@ export const discordChannel: Channel = {
     const sec = files.secret(person);
     const chat = files.read(person).chatId;
     if (!sec || !chat) return;
-    for (const [i, part] of msg.parts.entries()) {
-      const last = i === msg.parts.length - 1;
+    // A table's padding can take a part past Discord's 2000: cut again.
+    const parts = msg.parts.flatMap((p) => (p.length > 2000 ? chunks(p, discordChannel.maxLen) : [p]));
+    for (const [i, part] of parts.entries()) {
+      const last = i === parts.length - 1;
       const body: Record<string, unknown> = { content: part, allowed_mentions: { parse: [] } };
       if (last && msg.choices?.length) body.components = buttons(msg.choices, msg.card);
       const q = msg.quote as { channel: string; id: string } | undefined;

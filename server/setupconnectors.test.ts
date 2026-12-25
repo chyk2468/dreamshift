@@ -28,6 +28,7 @@ case "$*" in "list --json") echo '{"connectors":[{"name":"linear","type":"http",
 `, { mode: 0o755 });
 process.env.TASKDESK_RUNAS_SUDO = sudo;
 const { callApi } = await import('./tools.ts');
+const { createTask } = await import('./store.ts');
 const ctx = { person: 'ann', actor: { kind: 'person' as const, person: 'ann' } };
 
 test('a person\'s own connectors tick Connectors and Mail on a shared server', async () => {
@@ -35,4 +36,15 @@ test('a person\'s own connectors tick Connectors and Mail on a shared server', a
   const items = (r.body as { items: { id: string; state: string }[] }).items;
   assert.equal(items.find((i) => i.id === 'connectors')?.state, 'done');
   assert.equal(items.find((i) => i.id === 'mail')?.state, 'done');
+});
+
+test('chats in the home folder and in ~/Source itself do not tick Folders and repos, a repo does', async () => {
+  const home = path.join(dir, 'homes', 'td-ann');
+  const folders = async () => ((await callApi(ctx, 'GET', '/api/setup-items')).body as { items: { id: string; state: string; detail?: string }[] }).items.find((i) => i.id === 'folders');
+  fs.mkdirSync(path.join(home, 'Source'), { recursive: true });
+  // Nightly care runs in the home folder, the Server Security bot in ~/Source.
+  for (const cwd of [home, path.join(home, 'Source')]) createTask({ prompt: 'x', cwd, model: '', owner: 'ann' });
+  assert.equal((await folders())?.state, 'todo');
+  fs.mkdirSync(path.join(home, 'Source', 'app', '.git'), { recursive: true });
+  assert.equal((await folders())?.detail, '1 folder');
 });

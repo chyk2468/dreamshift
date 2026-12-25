@@ -37,8 +37,16 @@ test("commandOf keeps a prompted command's continuation lines and heredoc", () =
 
 test("commandOf keeps a prompted command's quoted string that spans lines", () => {
   assert.equal(commandOf('$ git commit -m "Fix login\n\nThe token expired too early."\n[main 1a2b3c4] Fix login\n$ git push', "console"), 'git commit -m "Fix login\n\nThe token expired too early."\ngit push');
+  assert.equal(commandOf('$ echo "first \\\nsecond\nthird"\nout', "console"), 'echo "first \\\nsecond\nthird"');
+  assert.equal(commandOf("$ printf $'first \\\nsecond\nthird'\nout", "console"), "printf $'first \\\nsecond\nthird'");
   // An escaped quote opens nothing; a quote that does not close before the next prompt takes no output along.
   assert.equal(commandOf("$ echo it\\'s\nit's\n$ echo that's\nout", "console"), "echo it\\'s\necho that's");
+});
+
+test("commandOf keeps the line after a prompted command that ends in &&, || or |", () => {
+  assert.equal(commandOf("$ cd web &&\n  npm install\nadded 3 packages\n$ cat log |\n> grep x\nx", "console"), "cd web &&\n  npm install\ncat log |\ngrep x");
+  // A prompt on the next line is still dropped; an operator in quotes joins nothing.
+  assert.equal(commandOf("$ make ||\n$ echo 'a &&'\na &&", "console"), "make ||\necho 'a &&'");
 });
 
 test("shellTokens colors program, sudo, flags, strings, operators and comments", () => {
@@ -71,4 +79,11 @@ test("heredoc delimiters are read from tokens, not quoted strings or shifts, and
   assert.equal(commandOf("$ cat <<-\\EOF\n\thello\n\tEOF\nok", "console"), "cat <<-\\EOF\n\thello\n\tEOF");
   assert.equal(commandOf("$ cat <<-'EOF'\n\thello\n\tEOF\nok", "console"), "cat <<-'EOF'\n\thello\n\tEOF");
   assert.equal(commandOf('$ cat <<- "EOF"\n\thello\n\tEOF\nok', "console"), 'cat <<- "EOF"\n\thello\n\tEOF');
+});
+
+test("arithmetic shifts with spaces start no heredoc", () => {
+  assert.equal(commandOf("$ echo $(( a << b ))\n8\n$ ls\nfile.txt", "console"), "echo $(( a << b ))\nls");
+  assert.equal(commandOf("$ (( a << b )) && echo ok\nok\n$ pwd\n/home", "console"), "(( a << b )) && echo ok\npwd");
+  assert.equal(commandOf("$ echo $(( a << b )) && cat <<EOF\nbody\nEOF\nok", "console"), "echo $(( a << b )) && cat <<EOF\nbody\nEOF");
+  assert.equal(commandOf("$ echo $(cat <<'EOF')\nbody\nEOF\nok", "console"), "echo $(cat <<'EOF')\nbody\nEOF");
 });

@@ -63,7 +63,9 @@ export const LIMIT_TEXT = /you['’]ve hit your .*limit|usage limit reached/i;
 /** No more credits or budget: the account has nothing left until it is topped up or its window resets. OpenAI, and the
  *  APIs that copy its errors, say "You exceeded your current quota, please check your plan and billing details" with the
  *  code `insufficient_quota`. */
-const QUOTA_ERROR = /\b402\b|insufficient[ _](credits|balance|quota)|quota exceeded|exceeded your (current )?quota|credit balance|credit.?limit/i;
+const QUOTA_WORDS = /insufficient[ _](credits|balance|quota)|quota exceeded|exceeded your (current )?quota|credit balance|credit.?limit/i;
+// In unstructured errors, a bare 402 may be the only status we have.
+const QUOTA_ERROR = new RegExp(`\\b402\\b|${QUOTA_WORDS.source}`, 'i');
 /** Too many requests for a moment: the API asks to slow down, the quota itself is not gone. */
 const RATE_LIMITED = /rate.?limit|too many requests|\b429\b/i;
 /** Errors of other providers that mean "no more credits or quota" (or "too many requests"): read where an engine
@@ -282,7 +284,7 @@ export function retryAfterMs(header: string | null | undefined, now = Date.now()
 
 /** An API's error status. A 429 is a pause, never an hour-long quota, unless its body says the credits or the budget are gone. */
 export function httpFailure(status: number, body: string, retryAfter?: number): TurnFailure {
-  const quota = LIMIT_TEXT.test(body) || quotaText(body) || QUOTA_ERROR.test(body) || /\bbudget\b|\bcredits?\b/i.test(body);
+  const quota = LIMIT_TEXT.test(body) || quotaText(body) || QUOTA_WORDS.test(body) || /\bbudget\b|\bcredits?\b/i.test(body);
   const kind: FailureKind =
     status === 401 || status === 403 ? 'auth'
     : status === 402 ? 'quota'

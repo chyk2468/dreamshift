@@ -177,6 +177,15 @@ test('structured signals that replaced word patterns give the same kind', () => 
   assert.equal(acpFailure({ message: 'Internal error: Configuration value not found: GOOSE_TEMPERATURE', code: -32603 }).kind, 'unknown');
 });
 
+test('own loop: a token count of 402 in a 429 response preserves the retry', () => {
+  for (const tokens of [401, 402, 403]) {
+    const body = JSON.stringify({ error: { message: `Tokens per min: Limit 10000, Used 9800, Requested ${tokens}.`, code: 'rate_limit_exceeded' } });
+    const failure = httpFailure(429, body, 75_000);
+    assert.equal(failure.kind, 'transient', body);
+    assert.equal(retryDelay(failure, body, 1, 3), 75);
+  }
+});
+
 test('own loop: the HTTP status, a 429 a pause unless its body says the credits or the budget are gone', () => {
   const kind = (status: number, body = '{"error":{"message":"x"}}') => httpFailure(status, body).kind;
   assert.equal(kind(401), 'auth');

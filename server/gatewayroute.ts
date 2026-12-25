@@ -8,7 +8,7 @@
 import http from 'node:http';
 import { relayStatus } from './relaystatus.ts';
 
-const PATH = /^\/gateway(\/u\/([a-z0-9][a-z0-9-]{0,62})\/(?:connectors|mcp\/[a-z0-9][a-z0-9-]*)\/?)$/;
+const PATH = /^\/gateway(\/u\/([a-z0-9][a-z0-9-]{0,62})\/(?:connectors|mcp\/[A-Za-z0-9][A-Za-z0-9._-]{0,79})\/?)$/;
 export const DEFAULT_GATEWAY_PORT = 7391;
 
 /**

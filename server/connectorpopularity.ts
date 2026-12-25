@@ -54,6 +54,8 @@ export class PopularityData implements PopularityLookup {
   private loaded: Promise<void> | null = null;
   private running: Promise<void> | null = null;
   private pending: { packages: Set<string>; repos: Set<string> } = { packages: new Set(), repos: new Set() };
+  /** When GitHub last refused for its hourly limit: the stars wait RETRY_MS, as the ranks do after a failed try. */
+  private starsLimited = 0;
   /** Goes up with every change (the catalog builds its rows again). */
   version = 0;
   private readonly dir: string;
@@ -145,7 +147,7 @@ export class PopularityData implements PopularityLookup {
     const now = this.now();
     if (this.ranksDue(now)) return true;
     for (const p of this.pending.packages) if (this.stale(this.s.downloads[p])) return true;
-    for (const r of this.pending.repos) if (this.stale(this.s.stars[r])) return true;
+    if (now - this.starsLimited >= RETRY_MS) for (const r of this.pending.repos) if (this.stale(this.s.stars[r])) return true;
     return false;
   }
 
@@ -265,13 +267,17 @@ export class PopularityData implements PopularityLookup {
   /** Stars of repositories the GitHub list does not carry (our setups, team files): GitHub's API without a token. */
   private async fetchStars() {
     const at = this.now();
+    if (at - this.starsLimited < RETRY_MS) return;
     for (const repo of [...this.pending.repos].filter((r) => this.stale(this.s.stars[r]))) {
       try {
         const j = (await this.getJson(GITHUB_REPO(repo))) as { stargazers_count?: unknown };
         this.s.stars[repo] = [typeof j?.stargazers_count === 'number' ? j.stargazers_count : null, at];
       } catch (e) {
         // Out of the 60 calls an hour without a token: the rest waits for the next round.
-        if ((e as { status?: number }).status === 403 || (e as { status?: number }).status === 429) break;
+        if ((e as { status?: number }).status === 403 || (e as { status?: number }).status === 429) {
+          this.starsLimited = at;
+          break;
+        }
         this.s.stars[repo] = [this.s.stars[repo]?.[0] ?? null, at];
       }
     }

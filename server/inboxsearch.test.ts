@@ -31,6 +31,16 @@ const real = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const u = new URL(String(input instanceof Request ? input.url : input));
   if (u.hostname === 'slack.com' && u.pathname.endsWith('/search.messages')) {
+    const query = u.searchParams.get('query') ?? '';
+    if (query.startsWith('"board pack"')) {
+      const filesOnly = query.endsWith(' has:file');
+      const noFiles = query.endsWith(' -has:file');
+      const matches = [
+        { ts: '200.1', text: 'Here is the board pack', files: [{ name: 'board-pack.pdf' }] },
+        { ts: '201.1', text: 'When is the board pack due?' },
+      ].filter((m) => (!filesOnly || !!m.files) && (!noFiles || !m.files));
+      return Response.json({ ok: true, messages: { matches: matches.map((m) => ({ ...m, channel: { id: 'C3', name: 'planning' } })) } });
+    }
     if (u.searchParams.get('query') === 'scopecheck') {
       return Response.json({ ok: true, messages: { matches: ['100.1', '101.1', '102.1', '103.1'].map((ts) => ({ ts, channel: { id: 'C2', name: 'test' }, text: 'scopecheck' })) } });
     }
@@ -167,5 +177,13 @@ test('remote Slack matches respect the Inbox, Archive and Later scopes', async (
     const { body } = await api('GET', '/api/inbox/search?q=' + encodeURIComponent(`scopecheck ${scope}`));
     assert.deepEqual(body.local, [], 'only Slack knows about the message matching scopecheck');
     assert.deepEqual(body.remote.filter((h: { source: string }) => h.source === src.id).map((h: { known?: string }) => h.known ?? null), expected, scope);
+  }
+});
+
+test('remote Slack results keep the Inbox attachment filter', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'Files', connector: 'slack-acme' })).body.source;
+  for (const [filter, expected] of [['has:attachment', 'C3:200.1'], ['-has:attachment', 'C3:201.1']] as const) {
+    const { body } = await api('GET', '/api/inbox/search?q=' + encodeURIComponent(`"board pack" ${filter}`));
+    assert.deepEqual(body.remote.filter((h: { source: string }) => h.source === src.id).map((h: { ext: string }) => h.ext), [expected]);
   }
 });

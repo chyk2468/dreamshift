@@ -518,10 +518,32 @@ export function updateIssue(actor: Actor, ref: string, body: Record<string, unkn
   if (!i) throw new Error('No such issue.');
   const { error, set } = fieldsOf(f, meOf(actor.person), body, i);
   if (error) throw new Error(error);
+  const changes = ('text' in set && set.text !== i.text) || ('notes' in set && (set.notes ?? '') !== (i.notes ?? '')) || ('blockedBy' in set && (set.blockedBy ?? []).join() !== (i.blockedBy ?? []).join());
+  const owner = remindsWhom(i);
   apply(f, i, set, byOf(actor));
+  // Also when it goes to someone else: given away and back, a teammate's text would start in its person's name.
+  if (changes || remindsWhom(i) !== owner) disarmForOthers(i, meOf(actor.person), byOf(actor));
   save(f);
   pushToCard(i);
   return i;
+}
+
+/** A to-do that starts an agent in its person's name once it is ready (`agentWhenReady`) only does so with what that
+ *  person asked for: someone else who changes its title, notes, what it waits for or whose it is takes that off, and
+ *  its activity tells the person. False when nothing changed. */
+function disarmForOthers(i: Issue, me: string, by: string): boolean {
+  if (!i.agentWhenReady || remindsWhom(i) === me) return false;
+  delete i.agentWhenReady;
+  log(i, by, 'changed it, so an agent no longer starts on its own once the rest is done');
+  return true;
+}
+
+/** Someone changed the text of a done card's to-do (the `todo` action): the issue it feeds no longer starts an agent
+ *  on its own when that was not its person (`disarmForOthers`). Call it before the card changes. */
+export function cardTodoEdited(actor: Actor, taskId: string, eventId: string, index: number) {
+  const f = load();
+  const i = f.issues.find((x) => x.card?.task === taskId && x.card.event === eventId && x.card.i === index);
+  if (i && disarmForOthers(i, meOf(actor.person), byOf(actor))) save(f);
 }
 
 /** Removed issues, kept for Undo: only the server's own copy comes back, only for the person who removed it. */
@@ -811,6 +833,19 @@ export function syncFromTask(task: Task) {
   for (const i of pushed) pushToCard(i);
 }
 
+/** Merge: the other task goes on with this one's work, so the to-dos this one does go with it (open ones a person
+ *  handed over; its own `auto` issue closes with its Archive). Else that Archive would set them Done (`syncFromTask`)
+ *  and start what waits for them (`checkWaiting`). */
+export function issuesMerged(from: string, into: string) {
+  const f = load();
+  const moved = f.issues.filter((i) => i.agentTask === from && !i.auto && !closed(i.status));
+  if (!moved.length) return;
+  for (const i of moved) apply(f, i, { agentTask: into }, 'taskdesk');
+  save(f);
+  // A done card's to-do follows, else the next sync writes the merged task back.
+  for (const i of moved) pushToCard(i);
+}
+
 /** The task is gone: an issue Dreamshift made for it goes too; one handed to it goes back to the list, undone. */
 export function taskGone(taskId: string) {
   const f = load();
@@ -995,8 +1030,8 @@ export function syncCardTodos(taskId: string): boolean {
   for (const i of mine) {
     if (used.has(i)) continue;
     // The newer card no longer lists it: won't do, but only while nobody worked on it (still To do, no edit by a
-    // person); else it stays as a plain issue, without its card.
-    const untouched = i.status === 'todo' && (i.activity ?? []).every((a) => a.by === 'taskdesk');
+    // person, no due date, reminder or notes); else it stays as a plain issue, without its card.
+    const untouched = i.status === 'todo' && !i.due && !i.remind?.length && !i.notes && (i.activity ?? []).every((a) => a.by === 'taskdesk');
     if (untouched && i.assignee === owner && !i.agentTask) apply(f, i, { status: 'canceled' }, 'taskdesk');
     delete i.card;
     changed = true;
@@ -1226,12 +1261,14 @@ export function checkWaiting(): Issue[] {
 }
 
 /** The finished blockers of a to-do, for its chat's first message: key, title, and the chat that did it with its summary. */
-export function doneBlockers(i: Pick<Issue, 'blockedBy'>): { key: string; text: string; task?: string; summary?: string }[] {
+/** `canRead` says whether the person may read a blocker's chat; its id and summary go out only then. */
+export function doneBlockers(i: Pick<Issue, 'blockedBy'>, canRead: (taskId: string) => boolean = () => true): { key: string; text: string; task?: string; summary?: string }[] {
   const f = load();
   return (i.blockedBy ?? []).flatMap((id) => {
     const b = f.issues.find((x) => x.id === id);
     if (!b || b.status !== 'done') return [];
-    const task = b.agentTask ?? b.taskId ?? undefined;
+    const linked = b.agentTask ?? b.taskId ?? undefined;
+    const task = linked && canRead(linked) ? linked : undefined;
     const summary = task ? newestDone(task)?.summary : undefined;
     return [{ key: b.key, text: b.text, ...(task ? { task } : {}), ...(summary ? { summary: text(summary, 1500) } : {}) }];
   });

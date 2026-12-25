@@ -7,11 +7,12 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { check, tooYoung } from '../hooks/pinned-installs.mjs'
 
-// A project with tsc and vitest installed: a bare `npx tsc` there runs the installed one.
+// A project with tsc and vitest installed: a bare `npx tsc` there runs the installed one. project-only-tool is a made-up
+// name for the "not installed" check: a real one such as tsc may be installed globally on the computer running this.
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-project-'))
 fs.writeFileSync(path.join(project, 'package.json'), '{}')
 fs.mkdirSync(path.join(project, 'node_modules', '.bin'), { recursive: true })
-for (const bin of ['tsc', 'vitest']) fs.writeFileSync(path.join(project, 'node_modules', '.bin', bin), '')
+for (const bin of ['tsc', 'vitest', 'project-only-tool']) fs.writeFileSync(path.join(project, 'node_modules', '.bin', bin), '')
 fs.mkdirSync(path.join(project, 'node_modules', '@scope', 'tool'), { recursive: true })
 fs.writeFileSync(path.join(project, 'node_modules', '@scope', 'tool', 'package.json'), '{}')
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-empty-'))
@@ -74,9 +75,9 @@ test('pinned installs, lockfile installs and plain text pass', () => {
 })
 
 test('a bare npx of a package that is not installed is refused: without a terminal npx fetches it', () => {
-  for (const c of ['npx some-mcp', 'npx create-vite my-app', 'npx cowsay hi', 'npx tsc --noEmit', 'npx @scope/tool run', 'npx some-mcp --no'])
+  for (const c of ['npx some-mcp', 'npx create-vite my-app', 'npx cowsay hi', 'npx project-only-tool --noEmit', 'npx @scope/tool run', 'npx some-mcp --no'])
     assert.ok(loose(c, empty).length, c)
-  for (const c of ['npx tsc --noEmit', 'npx vitest run', 'npx @scope/tool run', 'cd sub && npx tsc'])
+  for (const c of ['npx tsc --noEmit', 'npx vitest run', 'npx project-only-tool --noEmit', 'npx @scope/tool run', 'cd sub && npx tsc'])
     assert.deepEqual(loose(c), [], c)
   // A sub folder of the project finds the project's node_modules, as npx does.
   const sub = path.join(project, 'src')
@@ -104,6 +105,13 @@ test('packages named by npx -p/--package and uvx --with/--from need a pin too', 
     assert.deepEqual(loose(c), [], c)
   assert.deepEqual(pinned('npx -y --package=a@1.0.0 -p b@2.0.0 run'), [{ eco: 'npm', name: 'a', version: '1.0.0' }, { eco: 'npm', name: 'b', version: '2.0.0' }])
   assert.deepEqual(pinned('uvx --with=ok==1.0.0 ruff@0.14.2'), [{ eco: 'pypi', name: 'ruff', version: '0.14.2' }, { eco: 'pypi', name: 'ok', version: '1.0.0' }])
+})
+
+test("a tool's own -p after the command name is no npx package", () => {
+  assert.deepEqual(loose('npx tsc --noEmit -p tsconfig.json'), [])
+  assert.deepEqual(loose('npx -y vitest@1.2.3 -p forks'), [])
+  assert.deepEqual(loose('npx -y -p some-mcp some-bin'), ['npx --package some-mcp'])
+  assert.deepEqual(loose("npx '-p' some-mcp tsc"), ['npx --package some-mcp'], 'a quoted -p is still npx\'s own')
 })
 
 test('a redirection after an install is not a package', () => {

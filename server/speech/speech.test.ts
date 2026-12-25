@@ -137,6 +137,14 @@ test('words: a dictionary term does not replace the same words with another numb
   assert.equal(fix('My iPhon 16 and abc 1234'), 'My iPhone 16 and ABC-1234');
 });
 
+test("words: a corrected name keeps the ending after its apostrophe (Versel'e is Vercel'e, not Vercel)", () => {
+  const terms = ['Vercel', 'Kauai', "Postgres'e"];
+  const fix = makeSpeechTextCorrector(terms, terms.map((term) => ({ term, aliases: [] })));
+  assert.equal(fix("Projeyi Versel'e yükle, Versel'll break."), "Projeyi Vercel'e yükle, Vercel'll break.");
+  // As before: letters that can be the name's own go, and a name saved with an ending gets no second one.
+  assert.equal(fix("Kawa'i, Postgress'ten al."), "Kauai, Postgres'e al.");
+});
+
 test('store: downloads with resume, checks the hash, refuses a wrong file', async () => {
   const body = crypto.randomBytes(4096);
   const m = { id: 'test/model', revision: 'r', filename: 'test.gguf', size: body.length, sha256: crypto.createHash('sha256').update(body).digest('hex') };
@@ -271,6 +279,13 @@ test('Dreamshift (and Taskdesk, its former name) is always in the dictionary but
   assert.deepEqual(allWords(p).map((w) => w.term), ['Linedesk', 'Dreamshift', 'Taskdesk']);
   const { finishText } = await import('../dictate.ts');
   assert.equal(finishText('open task desk please', prefsOf({ removeFillers: false }), 'en'), 'open Taskdesk please');
+});
+
+test('a sentence that starts like a line Whisper makes up on silence is kept, the made-up line is not', async () => {
+  const { prefsOf } = await import('./prefs.ts');
+  const { finishText } = await import('../dictate.ts');
+  for (const said of ['Untertitel in allen Videos einschalten.', 'Untertitel im ZDF einschalten, dann die Rechnung schicken.', 'Thanks for watching the kids yesterday.']) assert.equal(finishText(said, prefsOf({}), 'auto'), said);
+  for (const noise of ['Untertitel der Amara.org-Community', 'Untertitelung des ZDF, 2020', 'Thanks for watching!', 'Thanks for watching, see you in the next video.']) assert.equal(finishText(noise, prefsOf({}), 'auto'), '');
 });
 
 // Where the env is not the person's own key store (a single-person server keeps its keys there).

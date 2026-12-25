@@ -2,7 +2,7 @@
 // columns each shows, the quick add, the simple checklist's sections and the sidebar's count.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { boardLaneIds, cleanWho, peopleLaneName, type Who, dueSections, forPeople, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, mineGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
+import { TODO_KEYS, keysReach, boardLaneIds, cleanWho, peopleLaneName, type Who, dueSections, forPeople, lanesFor, myOpenCount, nextWho, othersShown, quickAddHow, shownFor, visibleGroupIds, mineGroupIds, todoStyleOf, whoShown, WHO } from './issues.ts';
 
 const items = [
   { status: 'todo', assignee: 'me' },
@@ -258,6 +258,16 @@ test('a drop into a label column tags the label as it is written ("Bug"), not as
   assert.deepEqual(dropFields(rows[1], 'label', 'bug', 'design', 'design'), { labels: ['design'] }, 'Bug goes, whatever its case');
 });
 
+test('X after a search leaves a selected to-do alone that the search hides', () => {
+  const all = ['bill', 'contract'];
+  const found = ['contract'];
+  assert.equal(keysReach('bill', all, null), true, 'in the list');
+  assert.equal(keysReach('bill', found, null), false, 'hidden by the search');
+  assert.equal(keysReach('bill', found, 'bill'), true, 'hidden in the list, but open in the details pane');
+  assert.equal(keysReach('bill', found, 'contract'), false, 'another one is open');
+  for (const k of ['x', 'Backspace', 'Delete']) assert.ok(TODO_KEYS.includes(k), `${k} does not go on to the chat behind`);
+});
+
 test('Manage tags checks the name the server will save before offering Undo', () => {
   const release = { name: 'Release notes' };
   const other = { name: 'Review' };
@@ -281,4 +291,9 @@ test('waits for: the shared cases (web/issues.cases.json `blockers`, also run by
   for (const [id, keys] of Object.entries(c.canceled)) assert.deepEqual(canceledBlockers(by.get(id)!, by), keys, `won't do, ${id}`);
   for (const l of c.loops) assert.equal(makesLoop(l.id, l.set, by), l.loop, `loop ${JSON.stringify(l)}`);
   for (const [id, ids] of Object.entries(c.choices)) assert.deepEqual(blockerChoices(by.get(id)!, c.rows, by).map((x) => x.id), ids, `choices for ${id}`);
+});
+
+test('S cycles a to-do through all six statuses, including Won\'t do, and wraps back to Backlog', async () => {
+  const { ISSUE_STATUSES, nextStatus } = await import('./issues.ts');
+  assert.deepEqual(ISSUE_STATUSES.map(nextStatus), ['todo', 'progress', 'review', 'done', 'canceled', 'backlog']);
 });

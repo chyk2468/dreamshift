@@ -130,7 +130,11 @@ export function check(call) {
     const words = argsAfter(cmd, m.index + m[0].length)
     const yes = words.some(w => w === '-y' || w === '--yes')
     // -p/--package PKG: npx fetches each named package; the first word after them is then the command, not a package.
-    const named = optionValues(words, ['-p', '--package'])
+    // Only npx's own: after the command name, -p belongs to the tool (tsc -p tsconfig.json).
+    let cmdAt = 0
+    const bare = i => words[i].replace(/^['"]|['"]$/g, '')
+    while (cmdAt < words.length && bare(cmdAt).startsWith('-')) cmdAt += PKG_OPTS_WITH_VALUE.has(bare(cmdAt)) ? 2 : 1
+    const named = optionValues(words.slice(0, cmdAt), ['-p', '--package'])
     if (named.length) {
       for (const p of named) {
         if (local(p)) continue

@@ -48,7 +48,7 @@ import { workText } from './worklist.ts';
 import { can, deniedMessage, isAdmin, personHome } from './authz.ts';
 import { proposeSplit } from './streams.ts';
 import { instantAt, readChat, renderChat, searchChat } from './chatlog.ts';
-import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macGraceLeft, macGraceMs, macStatus, outputTail, resolveMac, resultText, runOnMac, untilComputerBack, waitsForComputer, type MacResult } from './macchannel.ts';
+import { MAX_MS, approveCardCommand, askMacCard, autoBy, computerPlatform, macAutoRuns, macGraceLeft, macGraceMs, macStatus, resolveMac, resultText, runOnMac, untilComputerBack, waitsForComputer, type MacResult } from './macchannel.ts';
 import { frontingCommand, frontingRefusal } from './macpointer.ts';
 import { type ComputerPlatform, computerName } from '../web/device.ts';
 import { actionLabel, actionNames, actionsHelp, checkAction } from './macactions.ts';
@@ -74,7 +74,7 @@ const prRefused = new Map<string, Set<string>>();
 const scheduleRefused = new Map<string, string>();
 import { memoryChanged, memoryMode, memoryOp, whoOf } from './memory.ts';
 import { meshNet, notDoneWhilePrOpen, pagesByUrl } from './prompts.ts';
-import { clip } from '../web/imagerefs.ts';
+import { clip, clipEnd } from '../web/imagerefs.ts';
 
 /** What a tool call changes of the running turn: the card it showed, or the done report. */
 
@@ -787,20 +787,25 @@ function dreamshiftToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef
       'Stop recurring runs of this chat: all of them (end its schedule), or with `cron` only that job.',
       { cron: z.string().optional().describe('Only the job with this cron; the others go on.') },
       async (args) => {
-        const jobs = getTask(taskId)?.workflow?.jobs ?? [];
+        const t = getTask(taskId);
+        const all = t?.workflow?.jobs ?? [];
+        // A Bot's goal checks stay: only the owner stops tracking (botgoal.ts changeGoal), never the Bot's own agent.
+        const goals = new Set(metrics(t?.bot).map((g) => g.id));
+        const kept = all.filter((j) => goals.has(j.id));
+        const jobs = all.filter((j) => !goals.has(j.id));
         const cron = normalizeCron(args.cron ?? '');
         const same = (j: { cron: string }) => normalizeCron(j.cron) === cron;
         if (cron && jobs.some((j) => !same(j))) {
           if (!jobs.some(same)) return text(`No job with the cron "${cron}". Jobs: ${jobs.map((j) => j.cron).join('; ')}`, true);
           scheduleRefused.delete(taskId);
-          updateTask(taskId, { workflow: { jobs: jobs.filter((j) => !same(j)) } });
+          updateTask(taskId, { workflow: { jobs: all.filter((j) => goals.has(j.id) || !same(j)) } });
           activity(taskId, 'unschedule', `Job ${cron} ended`);
           return text(`The job ${cron} is ended. The other jobs go on.`);
         }
         scheduleRefused.delete(taskId);
-        updateTask(taskId, { workflow: null });
+        updateTask(taskId, { workflow: kept.length ? { jobs: kept } : null });
         activity(taskId, 'unschedule', 'Schedule ended');
-        return text('Schedule stopped. No more scheduled runs.');
+        return text(kept.length ? 'Schedule stopped. The goal checks go on: only the owner stops tracking a goal.' : 'Schedule stopped. No more scheduled runs.');
       },
     ),
     def('run_input', `In a fresh scheduled run: this run's input (the gate's output, cards still open for ${n}). Call it exactly once, as the first tool call of the run; never again in that run.`, {}, async () => {
@@ -1399,7 +1404,7 @@ export function runOnMacTool(taskId: string, n: string, outcome: () => ToolOutco
         // The computer went away just now: wait for it once more, else it waits on a card like an offline run.
         if (away(r) && (await back())) r = await runOnMac(person, taskId, job, by);
         if (!away(r)) {
-          addEvent(taskId, { kind: 'command', label: cmd.label, command: cmd.command, exitCode: r.exitCode, where: 'mac', approvedBy: by, ...(cmd.secret ? { secret: true } : { output: outputTail(r.error ? `${r.output}\n${r.error}` : r.output, 1500) }) });
+          addEvent(taskId, { kind: 'command', label: cmd.label, command: cmd.command, exitCode: r.exitCode, where: 'mac', approvedBy: by, ...(cmd.secret ? { secret: true } : { output: clipEnd(r.error ? `${r.output}\n${r.error}` : r.output, 1500) }) });
           // An older card of this task waits for the same command: it is done now, so it must not stay "Needs you".
           const dup = r.exitCode === 0 ? closableAsks(taskId).filter((a) => a.commands.some((c) => c.where === 'mac' && c.command === cmd.command)) : [];
           for (const a of dup) closeAsk(taskId, a.id, `Ran without the card (exit code 0).`);

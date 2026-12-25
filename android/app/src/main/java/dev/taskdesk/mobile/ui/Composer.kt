@@ -54,6 +54,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +77,12 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
+ * Attached files across the activity's restart (turning the phone, dark mode). No `listSaver`: it saves nothing for an
+ * empty list, and a shared file the person removed would be back.
+ */
+internal val FilesSaver = Saver<List<Uri>, ArrayList<String>>(save = { ArrayList(it.map(Uri::toString)) }, restore = { it.map(Uri::parse) })
+
+/**
  * The attachment button: photos and videos (the system photo picker, no storage permission), the camera, or any file.
  * Picked files show as chips above the box until they are sent.
  */
@@ -82,7 +90,8 @@ import java.io.File
 fun AttachButton(files: List<Uri>, onFiles: (List<Uri>) -> Unit, enabled: Boolean = true, onFolderRef: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     var menu by remember { mutableStateOf(false) }
-    var shot by remember { mutableStateOf<Uri?>(null) }
+    // Kept while the camera is open: turning the phone there restarts the activity before the photo comes back.
+    var shot by rememberSaveable { mutableStateOf<Uri?>(null) }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { if (it.isNotEmpty()) onFiles(files + it) }
     val docs = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) onFiles(files + it) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> shot?.let { if (ok) onFiles(files + it) } }

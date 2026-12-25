@@ -51,8 +51,17 @@ class DreamshiftMessaging : FirebaseMessagingService() {
             .putExtra(MainActivity.EXTRA_GRANT, d["grant"])
             .putExtra(MainActivity.EXTRA_CLIP, d["clip"])
             .putExtra(MainActivity.EXTRA_SID, sid)
-        // Each clip its own notification (clipboard_set, server/clipboard.ts), so a newer one does not replace it.
-        val tag = Push.tag(sid, taskId ?: d["clip"]?.let { "clip-$it" } ?: d["open"] ?: "taskdesk")
+        // Each clip, to-do and approval has its own notification, even when they open the same page.
+        val tag = Push.tag(
+            sid,
+            taskId
+                ?: d["clip"]?.let { "clip-$it" }
+                ?: d["todo"]?.let { "todo-$it" }
+                ?: d["todoTask"]?.let { task -> d["todoIndex"]?.let { index -> "todo-task-$task:$index" } }
+                ?: d["grant"]?.let { "vault-$it" }
+                ?: d["open"]
+                ?: "taskdesk",
+        )
         val pi = PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         // A priority task's card (push.ts `priority: "true"`): its own high-importance channel, shown as heads-up.
         val priority = taskId != null && d["priority"] == "true"

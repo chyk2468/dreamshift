@@ -95,6 +95,11 @@ test('isAutoAddress: the no_reply underscore form is automatic (#2307)', () => {
   assert.equal(s.isAutoAddress('no_reply@example.com'), true)
 })
 
+test('isAutoAddress: only the part before the @ counts (#6221)', () => {
+  assert.equal(s.isAutoAddress('jane@city-alert.example'), false)
+  assert.equal(s.isAutoAddress('alerts@city.example'), true)
+})
+
 test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/html', body: { data: enc('<p>Hi</p>') } }, { mimeType: 'text/plain', body: { data: enc('Hi plain') } }] }), 'Hi plain')
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
@@ -291,6 +296,7 @@ test('slackText, slackHits, slackConversations', () => {
   assert.equal(s.slackPlain('Plan *Friday* _x_ snake_case ~old~ 2*3*4'), 'Plan Friday x snake_case old 2*3*4')
   assert.equal(s.slackText('hi <@U2> see <https://example.com|this> in <#C1|general> &amp; more', { U2: 'Tim' }), 'hi @Tim see this (https://example.com) in #general & more')
   assert.equal(s.slackText('write to <mailto:jane@example.com|jane@example.com> or <mailto:ops@example.com>'), 'write to jane@example.com or ops@example.com')
+  assert.equal(s.slackText('call <tel:+15550100|555-0100> or <tel:+15550100>'), 'call 555-0100 or +15550100')
   // User groups, dates and broadcasts read as in the thread view (web/slackview.ts `entity`), never as Slack's markup.
   assert.equal(s.slackText('<!subteam^S1|@design> and <!subteam^S2|ops>, <!subteam^S3>: due <!date^1392734382^{date_short}|Feb 18, 2014>'), '@design and @ops, @group: due Feb 18, 2014')
   assert.equal(s.slackText('<!here|here> <!channel|@channel> <!everyone> in <#C1> and <#C2|>'), '@here @channel @everyone in #C1 and #C2')
@@ -700,7 +706,7 @@ test('bodyOf: a hidden tag ends at its own close; unclosed blocks and any case a
   assert.equal(body('<p>Hi</p><div style="display:none">pre</p><p>Body</p>'), 'Hi\npre\nBody')
   assert.equal(body('<div title="a<b" style="display:none">pre</div><p>Body</p>'), 'Body')
   assert.equal(body('<TITLE>T</title><DIV style="DISPLAY: none">x</Div><p>Body</p>'), 'Body')
-  assert.equal(body('<title>T<p>Body</p>'), 'TBody')
+  assert.equal(body('<title>T<p>Body</p>'), 'T\nBody')
   // Comments (such as Outlook MSO conditionals) and self-closing tags inside or before a hidden preheader must not shift its close onto the outer wrapper.
   assert.equal(body('<div><div style="display:none"><!--[if mso]><div><![endif]-->Hidden preheader</div><div>Important visible body</div></div>'), 'Important visible body')
   assert.equal(body('<!-- <div style="display:none"> --><div>Important visible body</div>'), 'Important visible body')
@@ -1493,7 +1499,12 @@ test('Gmail uses the outer message body even when an attached message is listed 
     mimeType: 'message/rfc822',
     filename: 'original.eml',
     body: { attachmentId: 'attached-message' },
-    parts: [part('text/plain', 'The attached message'), part('text/html', '<p>The attached message</p>')],
+    parts: [
+      part('text/plain', 'The attached message'),
+      part('text/html', '<p>The attached message <img src="cid:inner-logo"></p>'),
+      { mimeType: 'application/pdf', filename: 'inner.pdf', body: { attachmentId: 'inner-pdf', size: 120 } },
+      { mimeType: 'image/png', headers: [{ name: 'Content-ID', value: '<inner-logo>' }], body: { attachmentId: 'inner-img', size: 80 } },
+    ],
   }
   const html = '<p>Please read the attachment.</p>'
   const payload = { mimeType: 'multipart/mixed', parts: [attachment, part('text/html', html)] }
@@ -1514,4 +1525,35 @@ test('mailParts: a photo with a Content-ID that no HTML shows is an attachment',
   ] })
   assert.deepEqual(p.files, [{ name: 'IMG_0042.jpeg', size: 900, mime: 'image/jpeg', id: 'A1' }])
   assert.deepEqual(p.inline, [])
+})
+
+test('mailParts and readMail: uppercase CID: scheme renders inline', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } } } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const payload = {
+    mimeType: 'multipart/related',
+    parts: [
+      { mimeType: 'text/html', body: { data: enc('<img src="CID:logo@example.com">') } },
+      { filename: 'logo.png', mimeType: 'image/png', headers: [{ name: 'Content-ID', value: '<logo@example.com>' }], body: { attachmentId: 'a1', size: 10 } },
+    ],
+  }
+  assert.deepEqual(s.mailParts(payload).inline.map(x => x.cid), ['logo@example.com'])
+  assert.deepEqual(s.mailParts(payload).files, [])
+  const fetcher = async url => url.includes('/attachments/') ? Response.json({ data: 'aGk=' }) : Response.json({ messages: [{ id: 'm1', payload }] })
+  const r = await s.readMail({ channel: 'email', connector: 'google-work', account: 'me@example.com', ext: 't1' }, { fetcher, dir })
+  assert.equal(r.messages[0].html, '<img src="data:image/png;base64,aGk=">')
+})
+
+test('HTML mail keeps an amount separate from the paragraph that follows it', () => {
+  for (const html of [
+    'Balance: $120<div>30 days left</div>',
+    'Balance: <b>$120</b><P class="due">30 days left</P>',
+    '<p>Balance: $120</p><div>30 days left</div>',
+  ]) {
+    const payload = { mimeType: 'text/html', body: { data: enc(html) } }
+    const text = 'Balance: $120\n30 days left'
+    assert.equal(s.bodyOf(payload), text)
+    assert.ok(s.forwardBlock({ payload }).endsWith('\n\n' + text))
+  }
 })

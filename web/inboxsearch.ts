@@ -38,7 +38,8 @@ type Token = { raw: string; neg: boolean; key: string | null; value: string };
 export const norm = fold;
 const searchText = (text: string) => fold(text).replace(/ +/g, " ");
 
-const TOKEN = /(-?)(?:([a-z_]+):)?(?:"([^"]*)"?|(\S+))/gi;
+// A space may follow the colon of the Inbox's own operators ("from: anna"); after another word ("Note: …") it ends the word.
+const TOKEN = /(-?)(?:([a-z_]+):(?:(?<=\b(?:from|to|cc|subject|is|has|in):)\s+)?)?(?:"([^"]*)"?|(\S+))/gi;
 /** Operators: the Inbox's own and Gmail's. "re:" or "Note:" is a plain word. */
 const OPERATORS = new Set(["from", "to", "cc", "bcc", "subject", "is", "has", "in", "label", "after", "before", "older", "newer", "older_than", "newer_than", "category", "filename", "larger", "smaller", "size", "list", "deliveredto", "rfc822msgid", "around"]);
 
@@ -220,12 +221,13 @@ export function gmailQuery(q: string): string {
     .trim();
 }
 
-/** The query Slack's search gets: the plain words, phrases and -words only (Slack's from: wants a member id, and the
- *  Inbox's other operators mean nothing there). Empty: Slack is not asked. Pure. */
-export function slackQuery(q: string): string {
-  return tokens(q)
+/** The query Slack's search gets: words, phrases and the attachment filter (`has:file` in Slack).
+ *  Empty: Slack is not asked. Pure. */
+export function slackQuery(q: string | InboxSearch): string {
+  const s = typeof q === "string" ? parseSearch(q) : q;
+  const parts = s.tokens
     .filter((t) => !t.key && t.value.trim())
-    .map((t) => (t.raw.includes('"') ? `${t.neg ? "-" : ""}"${t.value.replace(/"/g, "")}"` : t.raw))
-    .join(" ")
-    .trim();
+    .map((t) => (t.raw.includes('"') ? `${t.neg ? "-" : ""}"${t.value.replace(/"/g, "")}"` : t.raw));
+  if (s.attachment !== undefined) parts.push(s.attachment ? "has:file" : "-has:file");
+  return parts.join(" ").trim();
 }

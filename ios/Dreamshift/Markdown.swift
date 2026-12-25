@@ -172,8 +172,22 @@ struct Markdown: View {
         return a
     }
 
+    /// Code spans, bare links, escaped characters and `~~`, which stay as they are, or (without group 1) a single `~`.
+    private static let tilde = try! NSRegularExpression(pattern: #"((?<!`)(`+)(?!`)[\s\S]+?(?<!`)\2(?!`)|(?:https?://|www\.)\S+|\\.|~~+)|~"#)
+
+    /// Only `~~two tildes~~` cross text out, as on the web (web/strike.ts): Apple's parser also takes single ones, so
+    /// "3~5 days, 10~20 dollars" lost both. A single `~` is escaped here.
+    static func twoTildes(_ s: String) -> String {
+        guard s.contains("~") else { return s }
+        let out = NSMutableString(string: s)
+        for m in tilde.matches(in: s, range: NSRange(location: 0, length: out.length)).reversed() where m.range(at: 1).location == NSNotFound {
+            out.insert("\\", at: m.range.location)
+        }
+        return out as String
+    }
+
     private static func renderInline(_ s: String) -> AttributedString {
-        var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        var a = (try? AttributedString(markdown: twoTildes(s), options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
         for run in a.runs {
             if run.link != nil { a[run.range].underlineStyle = .single }
             if let p = run.inlinePresentationIntent, p.contains(.code) {

@@ -112,6 +112,9 @@ export function hasGpu(dir = '/dev/dri'): boolean {
 export const webglArgs = (platform: NodeJS.Platform = process.platform, gpu = hasGpu()): string[] =>
   platform === 'linux' && !gpu ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : [];
 
+// macOS ignores --password-store=basic. Without this flag Chrome for Testing asks to read "Chrome Safe Storage" in the Keychain.
+export const mockKeychainArgs: readonly string[] = process.platform === 'darwin' ? ['--use-mock-keychain'] : [];
+
 /** The system the server browser shows itself as: linux (the real one) or mac (TASKDESK_BROWSER_OS=mac, uapersona.ts). */
 export const browserOs = (env: NodeJS.ProcessEnv = process.env): 'mac' | 'linux' => (/^(mac|macos|darwin)$/i.test(env.TASKDESK_BROWSER_OS?.trim() ?? '') ? 'mac' : 'linux');
 
@@ -178,6 +181,7 @@ export class ServerBrowser {
       '--no-first-run',
       '--no-default-browser-check',
       '--password-store=basic',
+      ...mockKeychainArgs,
       '--disable-dev-shm-usage',
       '--disable-background-networking',
       '--disable-sync',
@@ -1218,6 +1222,8 @@ export class LiveView {
       return;
     }
     if (method === 'Target.targetDestroyed') {
+      // The closed tab's chat, before it is forgotten: the view stays in that chat when it has another tab (pickTab).
+      const task = tabTask(this.profile, params.targetId).task;
       this.tabs.delete(params.targetId);
       forgetTab(this.profile, params.targetId);
       if (params.targetId === this.target) {
@@ -1228,7 +1234,7 @@ export class LiveView {
         this.casting = false;
         this.lastFrame = null;
         // Chrome on macOS reports a viewed tab as destroyed while it lives on (a process swap): keep showing it then.
-        if (this.viewers.size) void this.queue(async () => (this.target ? undefined : (await this.alive(gone)) ? this.view(gone) : this.pickTab()));
+        if (this.viewers.size) void this.queue(async () => (this.target ? undefined : (await this.alive(gone)) ? this.view(gone) : this.pickTab(task)));
       }
       this.pushState();
       return;
@@ -1262,10 +1268,14 @@ export class LiveView {
     return !!t;
   }
 
-  /** The newest tab (the one most likely just opened), else a new blank one. */
-  private async pickTab() {
+  /** The task's newest tab (as opening the task shows it, tabForUrl), else the newest tab (the one most likely just
+   * opened), else a new blank one. */
+  private async pickTab(task?: string) {
     // A real page before the blank tab Chrome opens at its start (the view looked empty after each restart).
     const open = [...this.tabs.values()].filter((t) => !t.url.startsWith('devtools://'));
+    // Only a tab of the task's own: an empty tab of no task is not given to it here.
+    const pick = task ? tabForUrl(open.map((t) => ({ ...t, ...tabTask(this.profile, t.id) })), task, null) : null;
+    if (pick && 'show' in pick && !pick.claim) return this.view(pick.show);
     const last = open.filter((t) => t.url !== 'about:blank').pop() ?? open.pop();
     if (last) return this.view(last.id);
     const { targetId } = await this.cdp!.call<{ targetId: string }>('Target.createTarget', { url: NEW_TAB_URL });

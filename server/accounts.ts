@@ -72,6 +72,7 @@ import {
   overCap,
   type UsageCap,
   saveRegistry,
+  sharePct,
   shownUsage,
   syncFromEnv,
   writePersonOrder,
@@ -581,7 +582,7 @@ export function noteRateLimit(info: LimitInfo, account: string | null = null) {
   const key = info.rateLimitType === 'five_hour' ? 'fiveHour' : info.rateLimitType === 'seven_day' ? 'sevenDay' : null;
   if (!key) return;
   const prev = loadCache()[email] ?? { fiveHour: null, sevenDay: null, at: 0 };
-  const pct = info.status === 'rejected' ? 100 : typeof info.utilization === 'number' ? (info.utilization <= 1 ? info.utilization * 100 : info.utilization) : prev[key]?.pct;
+  const pct = info.status === 'rejected' ? 100 : typeof info.utilization === 'number' ? sharePct(info.utilization) : prev[key]?.pct;
   if (pct === undefined) return;
   // `at` stays the last real check: an event carries one window only (often without a number), so it must not make
   // the other window look fresh and put off the next check.
@@ -1234,7 +1235,7 @@ function mpRateLimit(info: LimitInfo, account: string | null) {
   const key = info.rateLimitType === 'five_hour' ? 'fiveHour' : info.rateLimitType === 'seven_day' ? 'sevenDay' : null;
   if (!a || !key) return;
   const prev = a.usage ?? { fiveHour: null, sevenDay: null, at: 0 };
-  const pct = info.status === 'rejected' ? 100 : typeof info.utilization === 'number' ? (info.utilization <= 1 ? info.utilization * 100 : info.utilization) : prev[key]?.pct;
+  const pct = info.status === 'rejected' ? 100 : typeof info.utilization === 'number' ? sharePct(info.utilization) : prev[key]?.pct;
   if (pct === undefined) return;
   // A 5-hour event means the account does have a 5-hour limit after all.
   const { noFiveHour, ...rest } = prev;

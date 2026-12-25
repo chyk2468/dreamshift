@@ -30,7 +30,7 @@ New mail uses the same recipient separators for address parsing, contact suggest
 
 A mail header's encoded words (`decodeWords` in `kit/lib/inboxsync.mjs`) strip any RFC 2231 language tag (`charset*lang`) before decoding and grouping, and read as one run of bytes when they stand next to each other in the same charset: mailers split a long subject or name inside a letter, which word by word would read as "Gr��ße". Test `decodeWords` in `kit/test/inboxsync.test.mjs`.
 
-Inbox search's from:/to: (`personHas` in `web/inboxsearch.ts`): a bare domain matches only an address's own domain or a subdomain of it (#3169), and a value shaped like a domain also matches an address's whole local part when the person's name there has its words (`namedLocalPart`: from:jane.doe finds "Jane Doe" <jane.doe@example.com>; github.com@evil.example is not from:github.com). Tests in `web/inboxsearch.test.ts`.
+Inbox search's from:/to: (`personHas` in `web/inboxsearch.ts`): a bare domain matches only an address's own domain or a subdomain of it (#3169), and a value shaped like a domain also matches an address's whole local part when the person's name there has its words (`namedLocalPart`: from:jane.doe finds "Jane Doe" <jane.doe@example.com>; github.com@evil.example is not from:github.com). A space after an operator's colon does not count (`from: jane`). Tests in `web/inboxsearch.test.ts`.
 
 A synced mail keeps its Cc header next to To (`cc` on the message: `gmailThread` in `kit/lib/inboxsync.mjs`, `cleanMessage` in `server/inbox.ts`, `InboxMessage` in `web/inbox-rules.ts`). The search's to:/cc: (`searchParticipants`) and New mail's suggestions (`contactsOf` in `web/mailcompose.ts`) read both; read only `to` again and nobody in Cc is found or suggested (#5398). Mail synced before this has no `cc` until the sync reads its conversation again. Tests in `web/inboxsearch.test.ts`, `web/mailcompose.test.ts` and `kit/test/inboxsync.test.mjs`.
 
@@ -43,6 +43,8 @@ Mail text comes from anyone who can write to the person, and on a computer with 
 A conversation's subject and the names of its people are one line (`line` in `server/inbox.ts`): a mail header's encoded word can decode to a line break, and the agents read both inside Dreamshift's own text (the manager's round, a conversation's instructions), where another line would look like Dreamshift's. Test in `server/inbox.test.ts`.
 
 Slack follow-ups: `slackHits` accepts replies from either side in a thread already in this source's `known` keys. The other person's reply can reopen an answered thread without another mention. Match the whole thread key, never the channel alone (`server/inbox.test.ts`).
+
+A mail without text (often only a subject) is a message like any other when it has the channel's id (`cleanMessage` in `server/inbox.ts`). Dropped, it would leave the person's own mail as the newest, and `answeredToDone` would archive the conversation unseen.
 
 Answered conversations brought back on purpose (a due reminder in `wakeSnoozed`, the person's Back to Inbox in `updateThread`, or moved back into the Gmail inbox in `applyMirror`) record `backAt`: `answeredToDone` leaves them in the Inbox until the person writes a newer message or archives them (`server/inbox.test.ts`).
 
@@ -65,7 +67,7 @@ Only supplied snippet variables are expanded. Custom fields such as {constructor
 
 Gmail's HTML mail can reference an inline image by Content-ID even when the image part has no filename. The thread view resolves it under the usual inline-image limits. Covered by kit/test/inboxsync.test.mjs.
 
-Gmail body selection skips attached message parts and their descendants, even when they appear before the outer message body. The attachment still appears in the file list when Gmail gives it a filename.
+Gmail body selection skips attached message parts and their descendants, even when they appear before the outer message body. The attachment still appears in the file list when Gmail gives it a filename; its own attachments and inline images do not (`mailParts`).
 
 Calendar (`web/inboxcalendar.ts`): when two accounts contain the same provider event and occurrence, the agenda prefers a copy the person has not declined. The row opens that copy in its own account, and a Join link either copy has is kept. Test `web/inboxcalendar.test.ts`.
 
@@ -80,3 +82,5 @@ A plain-text mail folds its tail after a sign-off (`trimText` and `SIGNOFF` in `
 English business mail's sign-offs "Thanks & Regards" and "Thanks and Regards" (also with "best", "kind" or "warm" before "regards"), "Yours faithfully" and "Respectfully" fold the tail too (`SIGNOFF` in `web/mailview.ts`), and "Thanks & Regards, Jane" with the name on the same line (`SIGNOFF_WORD`, only with its comma); the Email channel's "stop" above them stays a command. Tests in `web/mailview.test.ts` and `server/email.test.ts`.
 
 Outlook `@mention` labels in plain-text mail (`linkify` in `web/mailview.ts`): the backwards `@` lookup runs only for `mailto:` links and stops at the nearest `@`, so an earlier `@Alice` does not swallow a later `<https://…>` link or another `@Bob Smith<mailto:…>` mention. A bare mail address takes accented Latin letters (`MAIL_CHAR`: `jürgen@…`), never other scripts: Chinese or Hindi text may stand right before it without a space. Test in `web/mailview.test.ts`.
+
+Slack reply mentions (`toSlackText` in `web/slackview.ts`) convert `@Name`, `@here`, `@channel` and `@everyone` outside code only: inline code spans and closed fenced blocks stay as typed (their `&`, `<` and `>` escaped), so `npm install @alex/tool` in backticks is no mention; an unclosed fence is plain text, as in `parseMrkdwn`. Test in `web/slackview.test.ts`.

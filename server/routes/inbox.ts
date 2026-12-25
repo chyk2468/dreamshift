@@ -200,7 +200,7 @@ export async function search(person: string | null, q: string): Promise<{ q: str
       d.sources
         .filter((s) => sendsInCode(s))
         .map(async (s) => {
-          const sq = s.channel === 'slack' ? slackQuery(q) : gmailQuery(q);
+          const sq = s.channel === 'slack' ? slackQuery(parsed) : gmailQuery(q);
           if (!sq) return [];
           const r = await searchInCode(person, s, sq);
           if (!r.ok) errors.push({ source: s.id, error: r.error ?? 'failed' });

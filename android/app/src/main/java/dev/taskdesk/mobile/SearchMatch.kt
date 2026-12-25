@@ -14,12 +14,16 @@ object SearchMatch {
     /** A highlight: [start, end) in the original text. */
     data class Hit(val start: Int, val end: Int)
 
-    /** Letters that do not come apart under NFD, and the final sigma (web/search.ts SPECIAL). */
+    /** Letters that do not come apart under NFD, the final sigma, the apostrophes ’ and ʼ, and Lao and Thai letters also typed as two (web/search.ts SPECIAL). */
     private val SPECIAL = mapOf(
         0xDF to "ss", 0x1E9E to "ss", 0xE6 to "ae", 0xC6 to "ae", 0x153 to "oe", 0x152 to "oe", 0xF8 to "o", 0xD8 to "o",
         0x142 to "l", 0x141 to "l", 0x111 to "d", 0x110 to "d", 0xF0 to "d", 0xD0 to "d", 0xFE to "th", 0xDE to "th",
-        0x131 to "i", 0x130 to "i", 0x3C2 to "σ",
+        0x131 to "i", 0x130 to "i", 0x3C2 to "σ", 0x2019 to "'", 0x2BC to "'",
+        0xEB3 to "\u0ECD\u0EB2", 0xEDC to "\u0EAB\u0E99", 0xEDD to "\u0EAB\u0EA1", 0xE33 to "\u0E4D\u0E32",
     )
+
+    /** Lao and Thai "am" with a tone mark: the tone goes before the ring (web/search.ts toneFirst). */
+    private val RING_TONE = Regex("([\u0E4D\u0ECD])([\u0E48-\u0E4B\u0EC8-\u0ECB])(?=[\u0E32\u0EB2])")
 
     /** The combining accents NFD splits off Latin, Greek and Cyrillic letters; only these are dropped. */
     private fun isAccent(u: Int) = u in 0x300..0x36F
@@ -58,14 +62,26 @@ object SearchMatch {
     }
 
     /** `fold` with the way back to the original (web/search.ts foldMap). */
-    fun foldMap(s: String, collapseSpaces: Boolean = false): FoldMap {
+    fun foldMap(original: String, collapseSpaces: Boolean = false): FoldMap {
+        val s = RING_TONE.replace(original, "$2$1")
         val text = StringBuilder()
         val from = ArrayList<Int>()
         val to = ArrayList<Int>()
         var i = 0
         while (i < s.length) {
-            val cp = s.codePointAt(i)
-            val end = i + Character.charCount(cp)
+            var cp = s.codePointAt(i)
+            var end = i + Character.charCount(cp)
+            // Unicode Hangul composition (L + V, then LV + T), retaining the original jamo span.
+            val next = s.getOrNull(end)?.code
+            if (cp in 0x1100..0x1112 && next != null && next in 0x1161..0x1175) {
+                cp = 0xAC00 + ((cp - 0x1100) * 21 + next - 0x1161) * 28
+                end++
+            }
+            val trailing = s.getOrNull(end)?.code
+            if (cp in 0xAC00..0xD7A3 && (cp - 0xAC00) % 28 == 0 && trailing != null && trailing in 0x11A8..0x11C2) {
+                cp += trailing - 0x11A7
+                end++
+            }
             val out = foldCodePoint(cp)
             if (out.isEmpty()) {
                 // A lone accent: it belongs to the letter before it.

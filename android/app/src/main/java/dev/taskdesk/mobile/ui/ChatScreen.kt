@@ -400,7 +400,8 @@ fun ChatScreen(
         limitOffers = loader(t.provider, away)
     }
     var showLinks by remember { mutableStateOf(false) }
-    var files by remember(taskId) { mutableStateOf(opened.second.map(FileNames::serverUri)) }
+    // Saved under the task's own key: files never come back in another chat.
+    var files by rememberSaveable(taskId, key = "files:$taskId", stateSaver = FilesSaver) { mutableStateOf(opened.second.map(FileNames::serverUri)) }
     val speaker = rememberMessageSpeaker()
     var pendingReacts by remember(taskId) { mutableStateOf<Map<String, List<Reactions.Pending>>>(emptyMap()) }
     var editingQueued by remember(taskId) { mutableStateOf(emptySet<String>()) }

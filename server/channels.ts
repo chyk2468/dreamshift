@@ -35,6 +35,7 @@ import { archivedSecretOf } from './pwstore.ts';
 import { setAside } from './setaside.ts';
 import { getSettings, type Language } from './settings.ts';
 import { serverTextIn } from '../web/i18n/server.ts';
+import { clip } from '../web/imagerefs.ts';
 
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';
 export const CHANNEL_IDS: ChannelId[] = ['whatsapp', 'telegram', 'slack', 'discord', 'email', 'imessage'];
@@ -378,9 +379,6 @@ export function pairSafe(text: string, at: number): number {
   return at > 0 && at < text.length && c >= 0xd800 && c <= 0xdbff ? at - 1 : at;
 }
 
-/** The first `max` characters of `text`, without half an emoji at the end. */
-export const clip = (text: string, max: number) => text.slice(0, pairSafe(text, max));
-
 /** Long text in parts, cut at paragraph or line ends; a code block cut in two stays a code block in both. */
 export function chunks(text: string, max = 3500): string[] {
   const out: string[] = [];
@@ -422,8 +420,9 @@ type DoneEv = Extract<ChatEvent, { kind: 'done' }>;
  *  The word between them is "and" in each of the app's languages. */
 export function picks(text: string, n: number): number[] | null {
   // A full-width digit or comma, as a Japanese or Chinese keyboard types it ("２", "1，3"), is the same number (NFKC).
+  // Their list comma and full stop ("1、3。") stay as they are in NFKC, so the pattern names them.
   const t = text.normalize('NFKC').trim();
-  if (!/^\d{1,2}(\s*(,|\+|&|and|und|y|et|\s)\s*\d{1,2})*\.?$/i.test(t)) return null;
+  if (!/^\d{1,2}(\s*(,|、|\+|&|and|und|y|et|\s)\s*\d{1,2})*[.。]?$/i.test(t)) return null;
   const nums = [...new Set((t.match(/\d+/g) ?? []).map(Number))];
   return nums.length && nums.every((x) => x >= 1 && x <= n) ? nums : null;
 }
@@ -695,6 +694,8 @@ export type InMsg = {
   pick?: boolean;
   /** With `pick`: the card the button belonged to; a closed or replaced card's button picks nothing. */
   card?: string;
+  /** The person's own words when `text` carries more (an email's rest of the mail); commands and picks are read from these. */
+  own?: string;
 };
 
 /** A person's message into the chat (logged, then into the chat task). */
@@ -704,8 +705,8 @@ export async function inbound(person: string | null, ch: ChannelId, m: InMsg): P
   if (m.pick && m.card && !cardOpen(person, m.card)) return void say(person, ownWords(person, 'That question is closed already.'), [], { log: false, via: channel(ch) });
   if (chatState(person).via !== ch) writeChatState(person, { via: ch });
   // The person's own words: commands and picks are read from these, without the quote.
-  const own = m.text.trim();
-  let text = own;
+  const own = (m.own ?? m.text).trim();
+  let text = m.text.trim();
   if (m.quoted?.trim()) {
     const qt = m.quoted.trim();
     // clip, not slice: a cut inside an emoji would leave half a surrogate in the agent's message.

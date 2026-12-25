@@ -357,7 +357,7 @@ test('the browser host runs the proxy: "proxy" op, same port on every call, new 
 });
 
 // A real Chrome: one launch, a site moved between exits, the next load takes the new exit.
-const { findChrome } = await import('./browser.ts');
+const { findChrome, mockKeychainArgs } = await import('./browser.ts');
 const BIN = findChrome();
 test('Chrome switches a site to another exit without a restart', { skip: BIN ? false : 'no Chrome or Chromium on this machine', timeout: 120_000 }, async () => {
   writeRoutes({});
@@ -366,7 +366,7 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
   p.configure(config());
   const dir = fs.mkdtempSync(path.join(TMP, 'chrome-'));
   const env = { TASKDESK_DATA: TMP, TASKDESK_BROWSER_PROXY: SOCKS, TASKDESK_BROWSER_EXITS: `careful=${CAREFUL}` };
-  const chrome = spawn(BIN!, ['--headless=new', '--no-sandbox', `--user-data-dir=${dir}`, '--no-first-run', '--remote-debugging-port=0', ...browserNetworkArgs(env, {}, port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  const chrome = spawn(BIN!, ['--headless=new', '--no-sandbox', `--user-data-dir=${dir}`, '--no-first-run', '--remote-debugging-port=0', ...mockKeychainArgs, ...browserNetworkArgs(env, {}, port), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
   const exited = new Promise((r) => chrome.once('exit', r));
   try {
     let err = '';
@@ -392,6 +392,28 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
       chrome.kill('SIGKILL');
     }
     await exited;
+    p.close();
+  }
+});
+
+test('a site whose status line has control characters: the answer goes through with the standard reason phrase', async () => {
+  const raw = net.createServer((c) => {
+    c.on('error', () => {});
+    c.once('data', () => c.end('HTTP/1.1 200 O\x01K\r\ncontent-length: 5\r\nconnection: close\r\n\r\nhello'));
+  });
+  const rawPort = await listen(raw);
+  const p = new SiteProxy();
+  const port = await p.listen();
+  p.configure({ fallback: SOCKS, routes: [], exits: {}, routesFile: null });
+  try {
+    // Before the fix writeHead threw and nothing answered: give up after a while instead of hanging.
+    const a = await Promise.race([viaPlain(port, `http://127.0.0.1:${rawPort}/`), new Promise<never>((_, no) => setTimeout(() => no(new Error('no answer from the proxy')), 5_000).unref())]);
+    assert.equal(a.status, 200);
+    assert.equal(a.body, 'hello');
+    // Still serving after it.
+    const b = await viaPlain(port, 'http://x.test/');
+    assert.equal(b.status, 200);
+  } finally {
     p.close();
   }
 });

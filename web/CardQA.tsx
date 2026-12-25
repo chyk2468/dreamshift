@@ -15,7 +15,7 @@ export function QuestionThread({ qa, option }: { qa?: CardQuestion[]; option: nu
   const list = questionsFor(qa, option);
   if (!list.length) return null;
   return (
-    <div className="card-qa" aria-label={tr("Questions on this card")}>
+    <div className="card-qa" role="group" aria-label={tr("Questions on this card")}>
       {list.map((q) => (
         <div key={q.id} className="card-qa-item">
           <div className="card-qa-q">

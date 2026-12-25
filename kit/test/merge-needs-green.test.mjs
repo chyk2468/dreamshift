@@ -15,6 +15,12 @@ test('gh pr merge is found with its target and repo', () => {
   assert.deepEqual(mergeTarget({ tool_name: 'mcp__github-acme__merge_pull_request', tool_input: { owner: 'o', repo: 'r', pullNumber: 5 } }), { target: '5', repo: 'o/r' })
 })
 
+test('a redirection or comment is not the PR', () => {
+  for (const tail of ['2>&1', '2>&1 | tail -3', '> merge.log', '2>/dev/null', '>> "a log.txt"', '# ship it'])
+    assert.deepEqual(mergeTarget(bash(`gh pr merge --squash ${tail}`)), { target: '', repo: null }, tail)
+  assert.deepEqual(mergeTarget(bash('gh pr merge > merge.log 7')), { target: '7', repo: null })
+})
+
 test('other commands are not merges', () => {
   assert.equal(mergeTarget(bash('gh pr view 194')), null)
   assert.equal(mergeTarget(bash('echo "gh pr merge 1"')), null)

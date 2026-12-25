@@ -1,5 +1,7 @@
 package dev.taskdesk.mobile
 
+import androidx.compose.runtime.saveable.listSaver
+
 /**
  * Pure rules for Repeat schedules (web/repeat.ts) and `@` folder references (web/folderrefs.ts).
  * Tested in ComposerExtrasTest.
@@ -54,6 +56,12 @@ data class RepeatSchedule(
         val WEEKDAY_DEFAULT = RepeatSchedule(kind = Kind.WEEKDAY)
         val WEEKDAYS = listOf("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
         val WEEKDAY_ORDER = listOf(1, 2, 3, 4, 5, 6, 0)
+
+        /** Keeps the picked schedule when the phone turns. */
+        val Saver = listSaver<RepeatSchedule, Any>(
+            save = { listOf(it.kind.name, it.hour, it.minute, it.weekday, it.dayOfMonth, it.cron) },
+            restore = { RepeatSchedule(Kind.valueOf(it[0] as String), it[1] as Int, it[2] as Int, it[3] as Int, it[4] as Int, it[5] as String) },
+        )
 
         fun fromCron(raw: String): RepeatSchedule {
             val c = raw.trim().replace(Regex("\\s+"), " ")

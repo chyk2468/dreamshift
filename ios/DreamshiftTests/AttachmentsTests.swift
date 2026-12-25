@@ -18,6 +18,18 @@ final class AttachmentsTests: XCTestCase {
         XCTAssertEqual(a.runs.compactMap(\.link).map(\.absoluteString), ["taskdesk-image://2"])
     }
 
+    /// The cases of web/strike.test.ts, and a link and a code span that keep their `~`.
+    func testOnlyTwoTildesStrike() {
+        for s in ["It takes 3~5 days and costs 10~20 dollars.", "PATH=~/bin:~/go/bin", "https://x.com/~u/~v"] {
+            let a = Markdown.inline(s)
+            XCTAssertEqual(String(a.characters), s)
+            XCTAssertFalse(a.runs.contains { $0.inlinePresentationIntent?.contains(.strikethrough) == true }, s)
+        }
+        XCTAssertEqual(String(Markdown.inline("`3~5` and `10~20`").characters), "3~5 and 10~20")
+        let old = Markdown.inline("~~3~5~~ 4 days")
+        XCTAssertEqual(old.runs.filter { $0.inlinePresentationIntent?.contains(.strikethrough) == true }.map { String(old[$0.range].characters) }, ["3~5"])
+    }
+
     func testRefPiecesCutWordsAndChips() {
         let a = Markdown.inline(Attachments.refMarkdown("see [image #1] now\nok", numbers: [1]))
         let words = Attachments.refPieces(a).map { p -> String in

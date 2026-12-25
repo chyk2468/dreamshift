@@ -39,3 +39,30 @@ test('TASKDESK_DOMAIN_RANKS_URL=off leaves reach out even when a ranks list was 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('stars that GitHub refused for its hourly limit wait an hour', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-pop-limit-'));
+  const old = process.env.TASKDESK_DOMAIN_RANKS_URL;
+  process.env.TASKDESK_DOMAIN_RANKS_URL = 'off';
+  try {
+    let now = Date.parse('2026-12-01T00:00:00Z');
+    let asked = 0;
+    const limited = async () => {
+      asked++;
+      return Response.json({ message: 'API rate limit exceeded for 192.0.2.10.' }, { status: 403 });
+    };
+    const p = new PopularityData({ dir, network: true, fetch: limited, now: () => now });
+    p.ensure({ repos: ['someone/mcp'] });
+    await p.refresh();
+    assert.equal(p.due(), false, 'not due again at once');
+    // A pass in that hour for the ranks or downloads does not ask GitHub either.
+    await p.refresh();
+    assert.equal(asked, 1);
+    now += 61 * 60_000;
+    assert.equal(p.due(), true, 'due again after the hour');
+  } finally {
+    if (old === undefined) delete process.env.TASKDESK_DOMAIN_RANKS_URL;
+    else process.env.TASKDESK_DOMAIN_RANKS_URL = old;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

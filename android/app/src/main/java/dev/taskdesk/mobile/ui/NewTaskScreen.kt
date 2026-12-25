@@ -124,7 +124,7 @@ fun NewTaskScreen(
     val outbox by dev.taskdesk.mobile.VoiceOutbox.items.collectAsState()
     val unsentTasks = outbox.filter { it.newTask != null && !it.sent && it.failed != null }
     var prompt by rememberSaveable { mutableStateOf(shared?.text.orEmpty()) }
-    var files by remember { mutableStateOf(shared?.uris.orEmpty()) }
+    var files by rememberSaveable(stateSaver = FilesSaver) { mutableStateOf(shared?.uris.orEmpty()) }
     // "" = the default model, "auto" = Automatic, else "<provider>\u0000<model>".
     var model by rememberSaveable { mutableStateOf("") }
     // The picked model's options (reasoning, speed, …); a new model starts with its defaults.
@@ -135,7 +135,7 @@ fun NewTaskScreen(
     var projectMenu by remember { mutableStateOf(false) }
     var creatingProject by remember { mutableStateOf(false) }
     var pickedProjectId by rememberSaveable(project?.id) { mutableStateOf(project?.id) }
-    var repeatSchedule by remember(startRepeat) { mutableStateOf(if (startRepeat) dev.taskdesk.mobile.RepeatSchedule.WEEKDAY_DEFAULT else dev.taskdesk.mobile.RepeatSchedule.OFF) }
+    var repeatSchedule by rememberSaveable(startRepeat, stateSaver = RepeatSchedule.Saver) { mutableStateOf(if (startRepeat) dev.taskdesk.mobile.RepeatSchedule.WEEKDAY_DEFAULT else dev.taskdesk.mobile.RepeatSchedule.OFF) }
     var folderRef by remember { mutableStateOf(false) }
     var folderRefFromAt by remember { mutableStateOf(false) }
 
