@@ -12,7 +12,7 @@ enum PreviewAddress {
         let address: String
         if s.lowercased().hasPrefix("http://") || s.lowercased().hasPrefix("https://") {
             address = s
-        } else if s.wholeMatch(of: #/[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?/#) != nil && !numberLike(s) {
+        } else if s.wholeMatch(of: #/[\w-]+(\.[\w-]+)+(:\d+)?([/?#]\S*)?/#) != nil && !numberLike(s) && !fileLike(s) {
             address = "https://" + s
         } else {
             guard s.firstMatch(of: #/^[a-zA-Z][\w+.-]*:/#) == nil else { return nil }
@@ -32,6 +32,11 @@ enum PreviewAddress {
         return host.wholeMatch(of: #/[\w-]+(\.[\w-]+)+/#) != nil
             && host.wholeMatch(of: #/.*\.[0-9]+/#) != nil
             && host.wholeMatch(of: #/[0-9]{1,3}(\.[0-9]{1,3}){3}/#) == nil
+    }
+
+    /// A file or a project name ("package.json", "node.js"): no site ends in one of these (`fileLike` in web/omnibox.ts).
+    static func fileLike(_ s: String) -> Bool {
+        s.lowercased().wholeMatch(of: #/[\w.-]+\.(js|jsx|mjs|ts|tsx|json|html?|css|scss|txt|csv|ya?ml|toml|xml|php|cpp|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg)/#) != nil
     }
 }
 

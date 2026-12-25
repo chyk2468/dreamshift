@@ -68,7 +68,7 @@ test('address bar: http(s) only', () => {
   assert.equal(navUrl('chrome://settings'), null);
   assert.equal(navUrl('just words'), null);
   // A number or a version is searched, not opened as an IPv4 address (the URL parser makes 3.14 an IPv4 address).
-  for (const w of ['3.14', '1.2.3', 'v1.2.3']) assert.equal(navUrl(w), null, w);
+  for (const w of ['3.14', '1.2.3', 'v1.2.3', 'node.js']) assert.equal(navUrl(w), null, w);
   assert.equal(navUrl('10.0.0.1:80'), 'https://10.0.0.1:80/');
   assert.match(desktopUA(150), /Chrome\/150\.0\.0\.0 Safari/);
   assert.doesNotMatch(desktopUA(150), /Headless/);

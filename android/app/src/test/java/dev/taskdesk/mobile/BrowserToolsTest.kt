@@ -35,6 +35,7 @@ class BrowserToolsTest {
         assertEquals("https://www.google.com/search?q=2.0.1-beta.4", previewAddress("2.0.1-beta.4"))
         assertEquals("https://www.google.com/search?q=1.2.3.4.5", previewAddress("1.2.3.4.5"))
         assertEquals("https://www.google.com/search?q=127.1", previewAddress("127.1"))
+        assertEquals("https://www.google.com/search?q=Node.js", previewAddress("Node.js"))
         // A four-part IPv4 address and a site whose last label has a letter stay addresses.
         assertEquals("https://10.0.0.1:3000", previewAddress("10.0.0.1:3000"))
         assertEquals("https://192.168.1.1/x", previewAddress("192.168.1.1/x"))

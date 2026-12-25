@@ -29,7 +29,7 @@ import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { pinBox, pinValue } from '../web/pin.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
-import { numberLike } from '../web/omnibox.ts';
+import { fileLike, numberLike } from '../web/omnibox.ts';
 import { keepTabs, maxTabs, openerTask, savedWhole, TabActivity, TAB_SWEEP_MS, type TabTaskKind, taskKindOf, watchTabs } from './browsertabs.ts';
 import { getTask, onChange, openSignInCards } from './store.ts';
 import { openApprovalTaskIds } from './taskapprovals.ts';
@@ -1011,7 +1011,8 @@ export function navUrl(input: string): string | null {
   if (/^[a-z][a-z0-9+.-]*:/i.test(s) && !/^[a-z0-9.-]+:\d+/i.test(s)) return null;
   if (/\s/.test(s) || !/^[^/]+\.[^/]+|^(localhost|\[::1\])(:\d+)?(\/|$|\?|#)/i.test(s)) return null;
   // A number or a version ("3.14", "1.2.3") is words: the URL parser would read it as an IPv4 address.
-  if (numberLike(s)) return null;
+  // So is a file or a project name ("package.json", "node.js"): no site has that ending.
+  if (numberLike(s) || fileLike(s)) return null;
   try {
     return new URL(`${/^localhost|^127\.|^\[::1\]/i.test(s) ? 'http' : 'https'}://${s}`).href;
   } catch {

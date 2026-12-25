@@ -136,11 +136,17 @@ export function numberLike(q: string): boolean {
   return /^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+$/u.test(host) && /\.\d+$/.test(host) && !/^\d{1,3}(\.\d{1,3}){3}$/.test(host);
 }
 
+/** A file or a project name ("package.json", "node.js", "Next.js"): no site ends in one of these, so it is words to search
+ *  for. Only the bare name: with a port, a path or a scheme it is an address. Real endings (.md, .py, .sh, .io) stay out. */
+export function fileLike(q: string): boolean {
+  return /^[\p{L}\p{M}\p{N}_.-]+\.(?:js|jsx|mjs|ts|tsx|json|html?|css|scss|txt|csv|ya?ml|toml|xml|php|cpp|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg)$/iu.test(q.trim());
+}
+
 /** Does the input look like an address (opens it) rather than words to search for? A host may have letters of any script
  *  (müller.de, пример.рф), as in a browser. */
 export function looksLikeUrl(q: string): boolean {
   const s = q.trim();
-  if (!s || /\s/.test(s) || numberLike(s)) return false;
+  if (!s || /\s/.test(s) || numberLike(s) || fileLike(s)) return false;
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^(localhost|\[::1\])(:\d+)?(\/|$|\?|#)/i.test(s) || /^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:\d+)?(\/|$|\?|#)/u.test(s) || /^\d{1,3}(\.\d{1,3}){3}(:\d+)?(\/|$|\?|#)/.test(s);
 }
 

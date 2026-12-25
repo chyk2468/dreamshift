@@ -60,6 +60,9 @@ test('an address opens, words search', () => {
   for (const w of ['hello world', 'taskdesk', 'what is 1.5', 'localhosting', 'localhost:abc', '192.0.2.10:abc', '192.0.2.10:8080foo']) assert.ok(!looksLikeUrl(w), w);
   // A number or a version is searched: a site's last label has a letter (3.14 is no address, 10.0.0.1 is).
   for (const w of ['3.14', '1.2.3', 'v1.2.3', '2.0.1-beta.4', '1.2.3.4.5', '3.14/2']) assert.ok(!looksLikeUrl(w), w);
+  // So is a file or a project name: no site ends in .js or .json. With a port or a path it is an address.
+  for (const w of ['node.js', 'Next.js', 'package.json']) assert.ok(!looksLikeUrl(w), w);
+  for (const u of ['socket.io', 'node.js:3000', 'example.com/app.js']) assert.ok(looksLikeUrl(u), u);
   assert.equal(addressOrSearch('3.14'), 'https://www.google.com/search?q=3.14');
   assert.equal(addressOrSearch('192.168.1.1:8080/x'), 'http://192.168.1.1:8080/x');
 });

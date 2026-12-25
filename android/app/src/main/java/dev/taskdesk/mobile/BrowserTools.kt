@@ -15,7 +15,7 @@ fun previewAddress(input: String): String? {
     if (s.startsWith('/') || s.startsWith("~/")) return null
     val address = when {
         Regex("^https?://", RegexOption.IGNORE_CASE).containsMatchIn(s) -> s
-        Regex("""^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:\d+)?([/?#]\S*)?$""").matches(s) && !numberLike(s) -> "https://$s"
+        Regex("""^[\p{L}\p{M}\p{N}_-]+(\.[\p{L}\p{M}\p{N}_-]+)+(:\d+)?([/?#]\S*)?$""").matches(s) && !numberLike(s) && !fileLike(s) -> "https://$s"
         Regex("""^[a-zA-Z][\w+.-]*:""").containsMatchIn(s) -> return null
         else -> return "https://www.google.com/search?q=" + URLEncoder.encode(s, "UTF-8")
     }
@@ -33,6 +33,10 @@ internal fun numberLike(s: String): Boolean {
         Regex("""\.[0-9]+$""").containsMatchIn(host) &&
         !Regex("""^[0-9]{1,3}(\.[0-9]{1,3}){3}$""").matches(host)
 }
+
+/** A file or a project name ("package.json", "node.js"): no site ends in one of these (`fileLike` in web/omnibox.ts). */
+internal fun fileLike(s: String): Boolean =
+    Regex("""^[\p{L}\p{M}\p{N}_.-]+\.(js|jsx|mjs|ts|tsx|json|html?|css|scss|txt|csv|ya?ml|toml|xml|php|cpp|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg)$""", RegexOption.IGNORE_CASE).matches(s)
 
 @Serializable data class BrowserItem(
     val id: String = "", val task: String? = null, val url: String = "", val title: String = "",

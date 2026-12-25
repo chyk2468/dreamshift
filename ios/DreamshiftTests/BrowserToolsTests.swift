@@ -27,6 +27,7 @@ final class BrowserToolsTests: XCTestCase {
         XCTAssertEqual(PreviewAddress.parse("2.0.1-beta.4"), "https://www.google.com/search?q=2.0.1-beta.4")
         XCTAssertEqual(PreviewAddress.parse("1.2.3.4.5"), "https://www.google.com/search?q=1.2.3.4.5")
         XCTAssertEqual(PreviewAddress.parse("127.1"), "https://www.google.com/search?q=127.1")
+        XCTAssertEqual(PreviewAddress.parse("Node.js"), "https://www.google.com/search?q=Node.js")
         // A four-part IPv4 address and a site whose last label has a letter stay addresses.
         XCTAssertEqual(PreviewAddress.parse("10.0.0.1:3000"), "https://10.0.0.1:3000")
         XCTAssertEqual(PreviewAddress.parse("192.168.1.1/x"), "https://192.168.1.1/x")
